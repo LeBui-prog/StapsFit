@@ -48,7 +48,7 @@ function upgrade(m) {
 }
 
 let db, note = '', draft = {}, el = 0, t0 = 0, tick = 0, busy = false;
-let tests = [], cur = APP === 'demo' ? 'smbt' : '', me = null, stats = null, ref = null, cmp = 'base', team = null, mates = [];
+let tests = [], cur = APP === 'demo' ? 'smbt' : '', me = null, stats = null, ref = null, cmp = 'base', team = null, mates = [], itab = 'tests';
 let P = { tab: 'resultats', gid: ls.get('cp-group'), groups: [], teams: [], people: [], old: [], archives: [], ed: '', qr: null };
 const say = m => { note = m; const e = $('.msg'); if (e) e.textContent = m; };
 const errTxt = e => /permission/i.test(e?.code || e?.message) ? 'Accès refusé : le QR a peut-être été renouvelé.' : /unavailable|offline/i.test(e?.code || e?.message) ? 'Pas de réseau : réessayez une fois connecté.' : 'Erreur : ' + (e?.code || e?.message || e);
@@ -67,7 +67,7 @@ const opt = (a, v) => a.map(x => { const [k, l] = Array.isArray(x) ? x : [x, x |
 // ---- chargement ----
 const loadTests = async () => { tests = (await db.list('tests')).sort((a, b) => a.rank - b.rank); if (!tests.some(t => t.id === cur)) cur = tests[0]?.id || ''; };
 const loadPerson = async c => { const p = await db.get('profiles/' + c); if (!p || !p.active) return null; p.code = c; p.res = await db.list(`profiles/${c}/results`); return p; };
-async function loadMe(c) { me = await loadPerson(c); [stats, ref] = me ? await Promise.all([db.get('stats/' + me.pub).catch(() => null), db.get('refs/base').catch(() => null)]) : [null, null]; }
+async function loadMe(c) { me = await loadPerson(c); [stats, ref] = me ? await Promise.all([db.get('stats/' + me.pub).catch(() => null), db.get('refs/base').catch(() => null)]) : [null, null]; if (me && !me.sex) itab = 'profil'; }
 async function loadTeam(k) { team = await db.get('teamAccess/' + k); mates = team ? (await Promise.all(team.members.map(c => loadPerson(c).catch(() => null)))).filter(Boolean).sort((a, b) => a.num - b.num) : []; }
 async function loadProf() {
   const [g, tm, pr, rs, ar] = await Promise.all([db.list('groups'), db.list('teams'), db.list('profiles'), db.all('results'), db.list('archives')]);
@@ -192,22 +192,39 @@ ${why ? `<p class="why">${why}</p>` : ''}<p class="ft">UFR STAPS Reims</p></arti
 
 // ---- écrans ----
 const gate = (what, id) => `<section class="gate"><h2>Ouvrir ${what}</h2><p>Scannez le QR code remis par votre enseignant avec l'appareil photo, ou saisissez le code inscrit dessous.</p><label>Code<input id="gate" autocomplete="off" autocapitalize="off" spellcheck="false"></label><button class="p" data-a="open" data-v="${id}">Ouvrir</button>${msg()}</section>`;
+// Les quatre rubriques de l'appli Individuel
+const IV = {
+  profil() {
+    return `<section class="narrow"><h2>Mon profil</h2><p>Vous êtes le participant n° ${esc(me.num)}${stats?.name ? `, ${esc(stats.name)}` : ''}. Aucun nom n'est demandé ni enregistré.</p>
+<div class="f" style="margin-top:18px"><label>Tranche d'âge<select id="me-age" data-m="age">${opt(AGES, me.age)}</select></label><label>Sexe (pour le barème)<select id="me-sex" data-m="sex">${opt(['', 'F', 'H'], me.sex)}</select></label></div>
+${me.sex ? '' : '<p>Sans le sexe, le bilan ne peut pas donner vos niveaux.</p>'}
+<label class="c"><input type="checkbox" id="me-consent" data-m="consent" ${me.consent ? 'checked' : ''}><span>J'accepte que mes résultats servent, sans mon numéro ni mon code, aux comparaisons du groupe et à la base anonyme.</span></label>${msg()}
+<div class="row" style="margin-top:14px"><button class="p" data-a="itab" data-v="tests">Passer mes tests</button></div></section>${install()}`;
+  },
+  tests() {
+    const t = test(cur), done = tests.filter(x => last(me, x.id)).length, r = last(me, t.id);
+    return `<section><h2>Mes tests</h2><p>${done} test${done > 1 ? 's' : ''} sur ${tests.length} passé${done > 1 ? 's' : ''}.</p>
+<div class="cols"><div class="list">${tests.map(x => { const l = last(me, x.id); return `<button data-a="cur" data-v="${esc(x.id)}" aria-pressed="${x === t}"><span>${esc(x.n)}</span><small>${l ? fmt(l.v, x) + ' ' + esc(unit(x, l.v)) : 'à passer'}</small></button>`; }).join('')}</div>
+<div class="pan" id="fiche"><h3>${esc(t.n)}</h3>${proto(t)}${chrono(t, true)}
+<div class="f">${labels(t).map((l, i) => `<label>${l}${t.mode === 'loss' ? '' : ` (${esc(t.u)})`}<input id="try-${i}" data-try="${i}" autocomplete="off" value="${esc(draft[i] ?? '')}"></label>`).join('')}</div>
+<label class="c"><input type="checkbox" id="resp" ${draft.ok ? 'checked' : ''}><span>Le protocole a été respecté. Sinon, le résultat est gardé mais exclu des comparaisons et de la base.</span></label>
+<div class="row"><button class="p" data-a="save">Enregistrer le résultat</button>${r ? '<button data-a="undo">Effacer mon dernier résultat</button>' : ''}</div>${msg()}</div></div></section>`;
+  },
+  resultats() {
+    const N = Object.fromEntries(tests.map(t => [t.id, t])), H = me.res.filter(r => N[r.test]).sort((a, b) => b.at - a.at);
+    return `<section><h2>Mes résultats</h2><div class="row" style="margin:12px 0"><button data-a="cmp" data-v="base" aria-pressed="${cmp === 'base'}" class="${cmp === 'base' ? 'p' : ''}">Base STAPS, même sexe</button><button data-a="cmp" data-v="groupe" aria-pressed="${cmp !== 'base'}" class="${cmp !== 'base' ? 'p' : ''}">Mon groupe</button></div>
+${cmp === 'base' && !me.sex ? '<p>Précisez votre sexe dans Profil pour vous situer dans la base. En attendant, voici la comparaison avec votre groupe.</p>' : ''}
+${cmp === 'base' && me.sex ? `<p>Votre dernier résultat est le grand point. La bande couvre la moitié centrale de la base (${esc(ref?.label || 'vide')}), le trait marque la médiane. Le meilleur est toujours à droite.</p>${tests.map(x => band(x, last(me, x.id) || null)).join('')}` : `<p>Votre dernier résultat, en grand point, parmi ceux du groupe. Le meilleur est toujours à droite.</p>${tests.map(x => strip(x, stats?.v?.[x.id] || [], last(me, x.id) || null)).join('')}`}</section>
+<section class="narrow"><h2>Historique</h2>${H.length ? `<table><thead><tr><th>Date</th><th>Test</th><th>Résultat</th></tr></thead><tbody>${H.map(r => `<tr><td>${new Date(r.at).toLocaleDateString('fr-FR')}</td><td>${esc(N[r.test].n)}</td><td><b>${fmt(r.v, N[r.test])}</b> ${esc(unit(N[r.test], r.v))}${r.ok ? '' : '<br><span class="off">Hors protocole</span>'}</td></tr>`).join('')}</tbody></table>` : '<p>Aucun résultat pour le moment.</p>'}</section>`;
+  },
+  bilan() {
+    return `<section>${sheet(me, stats?.name || '')}${embedded ? '' : '<div class="row" style="margin-top:14px;justify-content:center"><button class="p" data-a="pbil">Imprimer ou enregistrer en PDF</button></div>'}</section>`;
+  }
+};
 const V = {
   individuel() {
     if (!me) return gate('mon espace', 'c');
-    const t = test(cur), done = tests.filter(x => last(me, x.id)).length, r = last(me, t.id);
-    return `<section><h2>Mes tests</h2><p>${done} test${done > 1 ? 's' : ''} sur ${tests.length} passé${done > 1 ? 's' : ''}. Vous êtes le participant n° ${esc(me.num)} : aucun nom n'est enregistré.</p>
-<div class="cols"><div><div class="list">${tests.map(x => { const l = last(me, x.id); return `<button data-a="cur" data-v="${esc(x.id)}" aria-pressed="${x === t}"><span>${esc(x.n)}</span><small>${l ? fmt(l.v, x) + ' ' + esc(unit(x, l.v)) : 'à passer'}</small></button>`; }).join('')}</div>
-<h3 style="margin:26px 0 10px">Mon profil</h3><div class="f"><label>Tranche d'âge<select id="me-age" data-m="age">${opt(AGES, me.age)}</select></label><label>Sexe (pour le barème)<select id="me-sex" data-m="sex">${opt(['', 'F', 'H'], me.sex)}</select></label></div>
-<label class="c"><input type="checkbox" id="me-consent" data-m="consent" ${me.consent ? 'checked' : ''}><span>J'accepte que mes résultats servent, sans mon numéro ni mon code, aux comparaisons du groupe et à la base anonyme.</span></label></div>
-<div class="pan"><h3>${esc(t.n)}</h3>${proto(t)}${chrono(t, true)}
-<div class="f">${labels(t).map((l, i) => `<label>${l}${t.mode === 'loss' ? '' : ` (${esc(t.u)})`}<input id="try-${i}" data-try="${i}" autocomplete="off" value="${esc(draft[i] ?? '')}"></label>`).join('')}</div>
-<label class="c"><input type="checkbox" id="resp" ${draft.ok ? 'checked' : ''}><span>Le protocole a été respecté. Sinon, le résultat est gardé mais exclu des comparaisons et de la base.</span></label>
-<div class="row"><button class="p" data-a="save">Enregistrer le résultat</button>${r ? '<button data-a="undo">Effacer mon dernier résultat</button>' : ''}</div>${msg()}</div></div></section>
-<section>${sheet(me, stats?.name || '')}${embedded ? '' : '<div class="row" style="margin-top:14px"><button class="p" data-a="pbil">Imprimer ou enregistrer en PDF</button></div>'}</section>
-<section><h2>Me situer</h2><div class="row" style="margin:12px 0"><button data-a="cmp" data-v="base" aria-pressed="${cmp === 'base'}" class="${cmp === 'base' ? 'p' : ''}">Base STAPS, même sexe</button><button data-a="cmp" data-v="groupe" aria-pressed="${cmp !== 'base'}" class="${cmp !== 'base' ? 'p' : ''}">Mon groupe</button></div>
-${cmp === 'base' && !me.sex ? '<p>Précisez votre sexe dans « Mon profil » pour vous situer dans la base. En attendant, voici la comparaison avec votre groupe.</p>' : ''}
-${cmp === 'base' && me.sex ? `<p>Votre dernier résultat est le grand point. La bande couvre la moitié centrale de la base (${esc(ref?.label || 'vide')}), le trait marque la médiane. Le meilleur est toujours à droite.</p>${tests.map(x => band(x, last(me, x.id) || null)).join('')}` : `<p>Votre dernier résultat, en grand point, parmi ceux du groupe. Le meilleur est toujours à droite.</p>${tests.map(x => strip(x, stats?.v?.[x.id] || [], last(me, x.id) || null)).join('')}`}</section>${install()}`;
+    return `<nav class="sub four" aria-label="Rubriques">${[['profil', 'Profil'], ['tests', 'Tests'], ['resultats', 'Résultats'], ['bilan', 'Bilan']].map(([k, l]) => `<button data-a="itab" data-v="${k}" aria-pressed="${itab === k}">${l}</button>`).join('')}</nav>${tests.length || itab === 'profil' ? IV[itab]() : '<section><p>Votre enseignant n\'a pas encore préparé les tests.</p></section>'}`;
   },
   team() {
     if (!team) return gate("l'espace Team", 't');
@@ -307,7 +324,8 @@ const wipe = async p => { for (const r of [...p.res]) await delResult(p, r); awa
 const swapTeams = async (a, b) => { for (const t of P.teams.filter(t => t.members.includes(a))) { t.members = b ? t.members.map(c => c === a ? b : c) : t.members.filter(c => c !== a); await db.patch('teams/' + t.id, { members: t.members }); await syncTeam(t); } };
 const go = (kind, c) => kind === 'c' ? loadMe(c) : loadTeam(c);
 const A = {
-  cur(v) { clear(); cur = v; }, cmp(v) { cmp = v; }, tab(v) { clear(); P.tab = v; P.qr = null; }, ed(v) { note = ''; P.ed = v; }, noqr() { P.qr = null; },
+  cur(v) { clear(); cur = v; if (innerWidth <= 760) setTimeout(() => $('#fiche')?.scrollIntoView({ block: 'start' })); },   // sur téléphone, la fiche est sous la liste
+  itab(v) { note = ''; itab = v; scrollTo(0, 0); }, cmp(v) { cmp = v; }, tab(v) { clear(); P.tab = v; P.qr = null; }, ed(v) { note = ''; P.ed = v; }, noqr() { P.qr = null; },
   go() {
     note = ''; if (t0) { stop(); return; } t0 = performance.now(); const loss = test(cur).mode === 'loss';
     tick = setInterval(() => { if (loss && secs() >= LIMIT) { stop(); el = LIMIT * 1000; draft[0] = String(draft.loss || 0); note = 'Une minute écoulée : le test est terminé.'; draw(); return; } const c = $('#clk'); if (c) c.textContent = clock(); }, 100);
@@ -386,7 +404,8 @@ const K = { c: 'cp-code', t: 'cp-team' };
 function keep(k, c) { ls.set(K[k], c); history.replaceState(null, '', `#${k}=${c}`); }
 async function openFromLink() {
   const k = APP === 'team' ? 't' : 'c', c = (location.hash.match(/^#[ct]=([A-Za-z0-9]{8,40})$/) || [])[1] || ls.get(K[k]) || (db.demo ? (k === 't' ? DEMO.team : DEMO.me) : '');
-  if (!c) return; await go(k, c); if (k === 'c' ? me : team) keep(k, c); else note = 'Ce QR code ne fonctionne plus. Demandez-en un nouveau.';
+  if (!c || (!db.demo && c.startsWith('Demo'))) return;   // code gardé d'une démonstration ouverte ici auparavant
+  await go(k, c); if (k === 'c' ? me : team) keep(k, c); else note = 'Ce QR code ne fonctionne plus. Demandez-en un nouveau.';
 }
 addEventListener('hashchange', () => run(async () => { clear(); if (APP === 'demo') await demoLoad(); else if (APP !== 'prof') await openFromLink(); }));
 async function demoLoad() { if (view() === 'prof') await loadProf(); else { if (me) await loadMe(me.code); if (!me) await loadMe(DEMO.me); if (team) mates = (await Promise.all(team.members.map(loadPerson))).filter(Boolean); else await loadTeam(DEMO.team); } }
@@ -400,13 +419,13 @@ async function start(saved) {
     else if (APP === 'prof') { if (db.demo || await db.check()) await loadProf(); }
     else await openFromLink();
   } catch (e) { note = errTxt(e); if (!db) { $('#app').textContent = note; return; } }
-  if (saved?.draft) { draft = saved.draft; cur = saved.cur || cur; P.tab = saved.tab || P.tab; }
+  if (saved?.draft) { draft = saved.draft; cur = saved.cur || cur; P.tab = saved.tab || P.tab; itab = saved.itab || itab; }
   draw();
 }
 if (APP !== 'demo') {
   if (safari && APP !== 'prof') document.querySelector('link[rel=manifest]')?.remove();
   if ('serviceWorker' in navigator && /^https:|^http:\/\/(localhost|127)/.test(location.href)) navigator.serviceWorker.register('sw.js', { scope: location.pathname }).catch(e => console.warn('Mode hors ligne indisponible', e));
 }
-const hot = window.claude?.hot; hot?.snapshot?.(() => ({ draft, cur, tab: P.tab }));
+const hot = window.claude?.hot; hot?.snapshot?.(() => ({ draft, cur, tab: P.tab, itab }));
 hot?.ready ? hot.ready(start) : start(hot?.data);
 })();
