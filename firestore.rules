@@ -1,0 +1,72 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Enseignant = compte connecté déclaré à la main dans la collection « teachers »
+    function isTeacher() {
+      return request.auth != null
+        && exists(/databases/$(database)/documents/teachers/$(request.auth.uid));
+    }
+    function isActive(code) {
+      return get(/databases/$(database)/documents/profiles/$(code)).data.active == true;
+    }
+    function validResult(d) {
+      return d.keys().hasOnly(['test', 'v', 'ok', 'at', 'by', 'tries'])
+        && d.keys().hasAll(['test', 'v', 'ok', 'at', 'by'])
+        && d.test is string && d.test.size() <= 40
+        && d.v is number && d.v > -100000 && d.v < 100000
+        && d.ok is bool && d.at is int
+        && (!('tries' in d) || (d.tries is list && d.tries.size() <= 4))
+        && d.by in ['individuel', 'team'];
+    }
+
+    match /teachers/{uid} {
+      allow get: if request.auth != null && request.auth.uid == uid;
+      allow list, write: if false;
+    }
+    // Protocoles : lisibles par tous, modifiables par l'enseignant
+    match /tests/{id} {
+      allow read: if true;
+      allow write: if isTeacher();
+    }
+    match /groups/{id} { allow read, write: if isTeacher(); }
+    match /teams/{id} { allow read, write: if isTeacher(); }
+
+    // QR d'une Team : l'identifiant est la clé secrète. Lisible si on la connaît, jamais listable
+    match /teamAccess/{key} {
+      allow get: if true;
+      allow list, write: if isTeacher();
+    }
+    // Valeurs du groupe, sans code ni numéro, publiées par l'appli Prof
+    match /stats/{id} {
+      allow get: if true;
+      allow list, write: if isTeacher();
+    }
+    // Repères de la base anonyme : centiles par test et par sexe
+    match /refs/{id} {
+      allow get: if true;
+      allow list, write: if isTeacher();
+    }
+    // Résultats importés, sans nom ni code : enseignant uniquement
+    match /archives/{id} { allow read, write: if isTeacher(); }
+    // Un profil = un groupe et un numéro ; son identifiant est le code secret du QR. Aucun nom.
+    match /profiles/{code} {
+      allow get: if isTeacher() || resource.data.active == true;
+      allow list, create, delete: if isTeacher();
+      allow update: if isTeacher() || (
+        resource.data.active == true
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['age', 'sex', 'consent'])
+        && request.resource.data.age is string && request.resource.data.age.size() <= 20
+        && request.resource.data.sex in ['', 'F', 'H']
+        && request.resource.data.consent is bool
+      );
+      match /results/{rid} {
+        allow read: if isTeacher() || isActive(code);
+        allow create: if isTeacher() || (isActive(code) && validResult(request.resource.data));
+        allow update: if isTeacher();
+        allow delete: if isTeacher() || isActive(code);
+      }
+    }
+    match /{path=**}/results/{rid} { allow read: if isTeacher(); }
+  }
+}
