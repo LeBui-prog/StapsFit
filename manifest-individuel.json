@@ -1,7 +1,7 @@
 {
  "id": "individuel.html",
- "name": "Ma condition physique",
- "short_name": "Ma condition",
+ "name": "My STAPS Fit",
+ "short_name": "My STAPS Fit",
  "lang": "fr",
  "start_url": "individuel.html",
  "scope": "individuel.html",
@@ -20,7 +20,7 @@
    "type": "image/png"
   },
   {
-   "src": "icons/individuel-512.png",
+   "src": "icons/individuel-coeur-512.png",
    "sizes": "512x512",
    "type": "image/png",
    "purpose": "maskable"

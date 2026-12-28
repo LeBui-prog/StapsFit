@@ -1,5 +1,5 @@
 // Réseau d'abord, copie locale si le réseau manque. Chaque appli s'enregistre avec sa propre portée.
-const CACHE = 'cp-staps-9';
+const CACHE = 'cp-staps-12';
 const FILES = ['app.css', 'app.js', 'store.js', 'config.js', 'reference.js', 'fiches.js', 'fiches/nav-1.png', 'fiches/saut-1.png', 'fiches/saut-2.png', 'fiches/grip-1.png', 'fiches/smbt-1.png', 'fiches/v30-1.png', 'fiches/sit-1.png', 'fiches/sit-2.png', 'fiches/fla-1.png', 'fiches/fla-2.png', 'lib/qrcode.js', 'icons/actif.png', 'lib/firebase-app-compat.js', 'lib/firebase-auth-compat.js', 'lib/firebase-firestore-compat.js'];
 self.addEventListener('install', e => {
   const page = new URL(self.registration.scope).pathname.split('/').pop();

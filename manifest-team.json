@@ -1,7 +1,7 @@
 {
  "id": "team.html",
- "name": "Condition physique Team",
- "short_name": "CP Team",
+ "name": "STAPS Fit Team",
+ "short_name": "STAPS Fit Team",
  "lang": "fr",
  "start_url": "team.html",
  "scope": "team.html",
@@ -20,7 +20,7 @@
    "type": "image/png"
   },
   {
-   "src": "icons/team-512.png",
+   "src": "icons/team-coeur-512.png",
    "sizes": "512x512",
    "type": "image/png",
    "purpose": "maskable"

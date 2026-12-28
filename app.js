@@ -108,7 +108,7 @@ const embedded = self !== top;
 const base = () => (ls.get('cp-url') || (embedded || location.protocol === 'file:' ? '' : location.href.split(/[?#]/)[0])).replace(/[^/]*$/, '');
 const link = (kind, c) => base() ? `${base()}${kind === 'team' ? 'team.html#t=' : 'individuel.html#c='}${c}` : '';
 const svg = txt => { const q = qrcode(0, 'M'); q.addData(txt); q.make(); return q.createSvgTag(5, 8); };
-const card = (title, sub, kind, c, screen) => { const l = link(kind, c); return `<div class="qr"><b>${esc(title)}</b><br>${esc(sub)}${l ? svg(l) : '<p>Le QR code apparaîtra quand l\'adresse de l\'appli sera renseignée dans Réglages.</p>'}${screen ? `<code>Code : ${esc(c)}</code>` : 'Scannez pour ouvrir votre appli'}</div>`; };
+const card = (title, sub, kind, c, screen) => { const l = link(kind, c); return `<div class="qr"><b>${esc(title)}</b><br>${esc(sub)}${l ? svg(l) : '<p>Le QR code apparaîtra quand l\'adresse de l\'appli sera renseignée dans Paramètres.</p>'}${screen ? `<code>Code : ${esc(c)}</code>` : 'Scannez pour ouvrir votre appli'}</div>`; };
 
 // ---- blocs communs ----
 const rich = x => esc(x).split('\n').reduce((o, l) => { if (/^\s*[•-] /.test(l)) (Array.isArray(o.at(-1)) ? o.at(-1) : (o.push([]), o.at(-1))).push(l.replace(/^\s*[•-] /, '')); else if (l.trim()) o.push(l); return o; }, []).map(x => Array.isArray(x) ? `<ul>${x.map(l => `<li>${l}</li>`).join('')}</ul>` : `<p>${x}</p>`).join('');
@@ -221,6 +221,8 @@ ${cmp === 'base' && me.sex ? `<p>Votre dernier résultat est le grand point. La 
     return `<section>${sheet(me, stats?.name || '')}${embedded ? '' : '<div class="row" style="margin-top:14px;justify-content:center"><button class="p" data-a="pbil">Imprimer ou enregistrer en PDF</button></div>'}</section>`;
   }
 };
+// Rubriques de l'appli Prof : dans l'en-tête de prof.html, dans la page pour la démonstration
+const ptabs = () => [['resultats', 'Résultats'], ['membres', 'Membres'], ['teams', 'Teams'], ['tests', 'Tests'], ['base', 'Base anonyme'], ['reglages', 'Paramètres']].map(([k, l]) => `<button data-a="tab" data-v="${k}" aria-pressed="${P.tab === k}">${l}</button>`).join('');
 const V = {
   individuel() {
     if (!me) return gate('mon espace', 'c');
@@ -237,8 +239,7 @@ const V = {
   },
   prof() {
     if (!db.teacher) return `<section class="gate"><h2>Connexion enseignant</h2><label>Adresse e-mail<input id="mail" type="email" autocomplete="username"></label><label>Mot de passe<input id="pw" type="password" autocomplete="current-password"></label><button class="p" data-a="login">Se connecter</button>${msg()}${db.uid ? `<p>Compte connecté mais pas encore déclaré enseignant. Dans Firestore, créez la collection « teachers » avec un document nommé <b>${esc(db.uid)}</b>.</p>` : ''}</section>`;
-    const tabs = [['resultats', 'Résultats'], ['membres', 'Membres'], ['teams', 'Teams'], ['tests', 'Tests'], ['base', 'Base anonyme'], ['reglages', 'Réglages']];
-    return `<nav class="sub" aria-label="Rubriques">${tabs.map(([k, l]) => `<button data-a="tab" data-v="${k}" aria-pressed="${P.tab === k}">${l}</button>`).join('')}</nav>
+    return `${$('#pnav') ? '' : `<nav class="sub" aria-label="Rubriques">${ptabs()}</nav>`}
 ${['resultats', 'membres', 'teams'].includes(P.tab) ? `<div class="bar"><label>Groupe<select id="gid">${opt(P.groups.map(g => [g.id, g.name]), P.gid)}</select></label><button data-a="refresh">Actualiser</button></div>` : ''}${PV[P.tab]()}`;
   }
 };
@@ -284,7 +285,7 @@ ${PF.map(([k, l]) => `<label style="display:block;margin-top:12px;font-weight:50
 <textarea id="csv" readonly aria-label="Export CSV">${esc(csv())}</textarea><div class="row" style="margin-top:12px"><button class="p" data-a="copy">Copier l'export</button></div>${msg()}</section>`;
   },
   reglages() {
-    return `<section><h2>Réglages</h2><p>${db.demo ? 'Mode démonstration : les données sont fictives et restent dans ce navigateur.' : 'Connecté à la base commune.'}</p>
+    return `<section><h2>Paramètres</h2><p>${db.demo ? 'Mode démonstration : les données sont fictives et restent dans ce navigateur.' : 'Connecté à la base commune.'}</p>
 <label>Adresse de l'appli, utilisée pour les QR codes<input id="url" value="${esc(ls.get('cp-url'))}" placeholder="https://votre-compte.github.io/condition-physique/"></label><div class="row" style="margin-top:12px"><button class="p" data-a="url">Enregistrer l'adresse</button>${db.demo ? sure(['reset', '1'], 'Revenir aux données de départ', 'Confirmer : tout effacer') : '<button data-a="logout">Se déconnecter</button>'}</div>${msg()}</section>${install()}`;
   }
 };
@@ -364,7 +365,7 @@ const A = {
   url() { const u = field('#url'); if (u && !/^https:\/\/\S+$/.test(u)) { note = "L'adresse doit commencer par https://"; return; } ls.set('cp-url', u && !/\/([^/]*\.html)?$/.test(u.replace(/^https:\/\/[^/]+$/, '$&/')) ? u + '/' : u.replace(/^https:\/\/[^/]+$/, '$&/')); note = 'Adresse enregistrée.'; },
   bil(v) { note = ''; P.qr = { kind: 'bil', id: v }; scrollTo(0, 0); },
   pbil() { paper('bils', sheet(me, stats?.name || '')); return true; }, pbils() { paper('bils', inGroup().filter(p => p.res.length).map(p => sheet(p, gname())).join('')); return true; },
-  print() { if (!base()) { note = "Renseignez d'abord l'adresse de l'appli dans Réglages."; return; } paper('', inGroup().map(p => card(gname(), 'Participant n° ' + p.num, 'ind', p.code)).join('')); return true; },
+  print() { if (!base()) { note = "Renseignez d'abord l'adresse de l'appli dans Paramètres."; return; } paper('', inGroup().map(p => card(gname(), 'Participant n° ' + p.num, 'ind', p.code)).join('')); return true; },
   async reset(v) { if (!confirmed('reset', v)) return; db.reset(); clear(); await loadTests(); await loadProf(); note = 'Données de départ rétablies.'; },
   async as(c) { await loadMe(c); location.hash = 'individuel'; return true; }, async asteam(k) { await loadTeam(k); location.hash = 'team'; return true; },
   async install() { prompt0.prompt(); await prompt0.userChoice; prompt0 = null; }
@@ -395,7 +396,7 @@ document.addEventListener('change', e => {
 
 const view = () => APP !== 'demo' ? APP : ['individuel', 'team', 'prof'].includes(location.hash.slice(1)) ? location.hash.slice(1) : 'individuel';
 function draw() {
-  const f = document.activeElement?.id; $('#app').innerHTML = V[view()]();
+  const f = document.activeElement?.id; $('#app').innerHTML = V[view()](); if ($('#pnav')) $('#pnav').innerHTML = db.teacher ? ptabs() : '';
   document.querySelectorAll('header nav a').forEach(a => a.hash.slice(1) === view() ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'));
   if (f) document.getElementById(f)?.focus({ preventScroll: true });
 }

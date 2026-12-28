@@ -1,4 +1,4 @@
-# Condition physique STAPS : mise en ligne
+# STAPS Fit : mise en ligne
 
 Même principe que STAPS Polar : des pages sur GitHub Pages et une base Firebase.
 
