@@ -61,7 +61,7 @@ const recent = (p, id) => { const r = last(p, id); return r && Date.now() - r.at
 const secs = () => (el + (t0 ? performance.now() - t0 : 0)) / 1000;
 const clock = () => { const d = Math.floor(secs() * 10); return Math.floor(d / 600) + ':' + String(Math.floor(d / 10) % 60).padStart(2, '0') + ',' + d % 10; };
 const stop = () => { if (t0) { el += performance.now() - t0; t0 = 0; } clearInterval(tick); };
-const clear = () => { stop(); el = 0; draft = {}; note = ''; };
+const clear = () => { aide = false; stop(); el = 0; draft = {}; note = ''; };
 const opt = (a, v) => a.map(x => { const [k, l] = Array.isArray(x) ? x : [x, x || 'Non précisé']; return `<option value="${esc(k)}" ${k === v ? 'selected' : ''}>${esc(l)}</option>`; }).join('');
 
 // ---- chargement ----
@@ -112,7 +112,8 @@ const card = (title, sub, kind, c, screen) => { const l = link(kind, c); return 
 
 // ---- blocs communs ----
 const rich = x => esc(x).split('\n').reduce((o, l) => { if (/^\s*[•-] /.test(l)) (Array.isArray(o.at(-1)) ? o.at(-1) : (o.push([]), o.at(-1))).push(l.replace(/^\s*[•-] /, '')); else if (l.trim()) o.push(l); return o; }, []).map(x => Array.isArray(x) ? `<ul>${x.map(l => `<li>${l}</li>`).join('')}</ul>` : `<p>${x}</p>`).join('');
-const proto = t => PF.some(([k]) => t[k]) ? `${t.but ? `<p class="but">${esc(t.but)}</p>` : ''}<dl>${PF.filter(([k]) => t[k] && k !== 'but' && k !== 'src').sort((a, b) => (b[0] === 'cons') - (a[0] === 'cons')).map(([k, l]) => `<dt>${l}</dt><dd>${rich(t[k])}</dd>`).join('')}</dl>${(t.imgs || []).length ? `<div class="figs">${t.imgs.filter(({ u }) => /^fiches\/[\w-]+\.png$/.test(u)).map(({ u, a }) => `<figure><img src="${u}" alt="${esc(a)}" loading="lazy"><figcaption>${esc(a)}</figcaption></figure>`).join('')}</div>` : ''}`
+const figs = t => (t.imgs || []).length ? `<div class="figs">${t.imgs.filter(({ u }) => /^fiches\/[\w-]+\.png$/.test(u)).map(({ u, a }) => `<figure><img src="${u}" alt="${esc(a)}" loading="lazy"><figcaption>${esc(a)}</figcaption></figure>`).join('')}</div>` : '';
+const proto = t => PF.some(([k]) => t[k]) ? `${t.but ? `<p class="but">${esc(t.but)}</p>` : ''}<dl>${PF.filter(([k]) => t[k] && k !== 'but' && k !== 'src').sort((a, b) => (b[0] === 'cons') - (a[0] === 'cons')).map(([k, l]) => `<dt>${l}</dt><dd>${rich(t[k])}</dd>`).join('')}</dl>${figs(t)}`
   : `<div class="slot"><b>Fiche à compléter</b><br>Les consignes de ce test s'afficheront ici avant chaque passage.</div>`;
 const LIMIT = 60;                                  // flamant : une minute d'équilibre cumulée
 const chrono = (t, use) => t.mode !== 'loss' && t.u !== 's' ? '' : `<div class="clock"><span class="big" id="clk">${clock()}</span><button class="p" data-a="go" ${t.mode === 'loss' && el >= LIMIT * 1000 ? 'disabled' : ''}>${t0 ? 'Arrêter' : el ? 'Reprendre' : 'Démarrer'}</button><button data-a="zero">Remettre à zéro</button>${use && t.u === 's' ? '<button data-a="use">Reporter le temps</button>' : ''}</div>
@@ -130,6 +131,77 @@ function compute(t, raw) {
   if (t.mode === 'hands') { const d = [v[0], v[2]].filter(x => x !== undefined), n = [v[1], v[3]].filter(x => x !== undefined); if (!d.length || !n.length) return { err: 'Il faut au moins un essai de chaque main.' }; return { v: +((Math.max(...d) + Math.max(...n)) / 2).toFixed(2), tries: v.map(x => x ?? null) }; }
   return { v: t.low ? Math.min(...f) : Math.max(...f), tries: v.map(x => x ?? null) };
 }
+// ---- navette en direct ----
+// Calé sur la bande-son de l'équipe (mesurée bip par bip) : 8 km/h au départ, + 0,5 km/h à chaque minute exacte, un bip tous les 20 m.
+// Première minute = départ (0), puis palier 1 à 8,5 km/h comme sur la fiche de poste, jusqu'au palier 20 à 18 km/h.
+// Un palier est compté quand le trajet en cours au moment de l'annonce est terminé.
+const PAL = [7, 7, 8, 8, 8, 9, 9, 9, 10, 11, 11, 11, 12, 12, 12, 13, 13, 14, 14, 15, 14], TRAJET = 20;
+let run = null, runTick = 0, aide = false, manual = false;   // run : { who, t0, end, n, log, pal, ok }
+const runner = () => APP === 'team' || (APP === 'demo' && view() === 'team') ? mates.find(p => p.code === run.who) : me;
+const runMs = () => run.t0 ? (run.end || Date.now()) - run.t0 : 0;
+const mmss = ms => { const s = Math.floor(ms / 1000); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); };
+const dist = m => m.toLocaleString('fr-FR') + ' m';
+// n trajets parcourus : paliers terminés, trajets faits et à faire dans le palier en cours
+const palier = n => { let p = 0; while (p < PAL.length && n >= PAL[p]) n -= PAL[p++]; return { p, k: p < PAL.length ? n : 0, of: PAL[Math.min(p, PAL.length - 1)] }; };
+const vit = p => (8 + Math.min(p, PAL.length - 1) / 2).toLocaleString('fr-FR');
+const faits = n => Math.max(0, palier(n).p - 1);             // paliers validés, le départ ne compte pas
+const runN = () => run.log.reduce((a, x) => a + x, 0);       // 2 = aller-retour, 1 = aller seul, 0 = retard
+// Retards récents : effacés par deux allers-retours validés de suite
+const lates = () => { let k = 0, ar = 0; for (const x of [...run.log].reverse()) { if (x) { if (++ar > 1) break; } else { k++; ar = 0; } } return k; };
+const live = r => r?.tries?.length === 4 && r.test === 'nav';
+const record = p => p.res.filter(r => live(r) && r.ok).sort((a, b) => b.tries[1] - a.tries[1])[0];
+const keepRun = () => ls.set('cp-run', run ? JSON.stringify(run) : '');   // une page rechargée par erreur ne perd pas le test
+function runClock() { clearInterval(runTick); if (run?.t0 && !run.end) runTick = setInterval(() => { const e = $('#rt'); if (e) e.textContent = mmss(runMs()); }, 250); }
+let lock = null; const awake = on => { if (on) navigator.wakeLock?.request('screen').then(l => { lock = l; }, () => {}); else { lock?.release?.().catch(() => {}); lock = null; } };
+document.addEventListener('visibilitychange', () => { if (!document.hidden && ((run?.t0 && !run.end) || (sonOn() && !son.pause && !son.fini))) awake(true); });
+function liveView() {
+  const t = test('nav'), p = runner(), n = runN(), g = palier(n), m = n * TRAJET, rec = record(p), L = lates();
+  const top = `<div class="lt"><b>N° ${esc(p.num)}</b><button class="i" data-a="aide" aria-label="Consignes">i</button><button data-a="rquit" class="x">${draft.sure === 'rquit,1' ? 'Abandonner ce passage ?' : 'Quitter'}</button></div>`;
+  if (run.end) return `<div class="live fin">${top}<h2>Test terminé</h2><div class="pv"><button data-a="radj" data-v="-1" aria-label="Un palier de moins">−</button><div><div class="big">${run.pal}</div>${run.pal > 1 ? 'paliers validés' : 'palier validé'}</div><button data-a="radj" data-v="1" aria-label="Un palier de plus">+</button></div>
+<div class="duo"><div><div class="big">${dist(m)}</div>parcourus</div><div><div class="big">${mmss(runMs())}</div>de course</div></div>${rec ? `<p class="rec">${m > rec.tries[1] ? `Record battu de ${dist(m - rec.tries[1])} !` : `Record : ${dist(rec.tries[1])}`}</p>` : ''}
+<label class="c"><input type="checkbox" id="rok" ${run.ok ? 'checked' : ''}><span>Protocole respecté</span></label><button class="p go" data-a="rsave">Enregistrer</button><button data-a="rback">Reprendre le test</button>${msg()}</div>`;
+  return `<div class="live">${top}<div class="ph"><div><small>Palier</small><div class="big">${Math.min(g.p, PAL.length - 1)}</div></div><div><small>Vitesse</small><div class="big">${vit(g.p)} <small>km/h</small></div></div></div>
+<div class="jg" role="img" aria-label="Palier ${g.p} : ${g.k} trajets sur ${g.of}">${Array.from({ length: g.of }, (_, i) => `<i class="${i < g.k || g.p === PAL.length ? 'on' : ''}"></i>`).join('')}</div>
+<div class="ps" aria-hidden="true">${PAL.map((_, i) => `<span class="${i < g.p ? 'on' : i === g.p ? 'now' : ''}">${i}</span>`).join('')}</div>
+<div class="duo"><div><div class="big">${dist(m)}</div>distance</div><div><div class="big" id="rt">${mmss(runMs())}</div>temps</div></div>
+<p class="rec" role="status">${L > 1 ? '<b class="off">2 retards : terminez s\'ils sont consécutifs.</b>' : note ? esc(note) : rec ? (m > rec.tries[1] ? 'Record battu !' : `Record à battre : ${dist(rec.tries[1])}, encore ${dist(rec.tries[1] - m)}`) : ''}</p>
+${run.t0 ? `<button class="p go" data-a="rar">Aller-retour validé</button><div class="q"><button data-a="rlate" class="${L ? 'lt1' : ''}">Retard${L ? ` (${L})` : ''}</button><button data-a="rone">Aller seul</button><button data-a="rundo" ${run.log.length ? '' : 'disabled'}>Annuler</button></div><button class="end" data-a="rend">Terminer le test</button>` : '<button class="p go" data-a="rstart">Démarrer<small>avec la bande-son</small></button>'}</div>`;
+}
+// ---- bande-son du test navette (appli Prof) : le MP3 de l'équipe, gardé sur l'appareil, ou des bips créés par l'appli ----
+const BIPS = []; for (let n = 1, t = 0, v = 8, d = 0; v <= 18;) { const m = v / 3.6 * 60; if (n * TRAJET - d > m) { d += m; t += 60; v += .5; } else BIPS.push(t + (n++ * TRAJET - d) / (v / 3.6)); }
+const MP3 = { size: 24041320, t0: 34.96, k: 1.00117 };   // premier bip à 34,96 s ; l'enregistrement avance 0,117 % moins vite que le protocole
+let mp3 = null;                                           // le fichier choisi
+const idb = f => new Promise((ok, ko) => { const q = indexedDB.open('cp-son', 1); q.onupgradeneeded = () => q.result.createObjectStore('f'); q.onerror = () => ko(q.error); q.onsuccess = () => { const x = f(q.result.transaction('f', 'readwrite').objectStore('f')); x.onsuccess = () => ok(x.result); x.onerror = () => ko(x.error); }; });
+let son = null, sonTimer = 0;   // son : { ctx, t0 (bips de l'appli) ou au (MP3), i : prochain bip à programmer, n : bips passés, m : minutes annoncées, pause, fini }
+const sonOn = () => !!(son?.ctx || son?.au), sonNow = () => son.au ? (son.au.currentTime - MP3.t0) / MP3.k : son.ctx ? son.ctx.currentTime - son.t0 : 0;
+const voix = x => { try { const u = new SpeechSynthesisUtterance(x); u.lang = 'fr-FR'; speechSynthesis.cancel(); speechSynthesis.speak(u); } catch (e) { /* pas de voix sur cet appareil : les bips suffisent */ } };
+function bip(ctx, at, f = 880, d = .22) {
+  const o = ctx.createOscillator(), g = ctx.createGain(); o.type = 'square'; o.frequency.value = f; o.connect(g); g.connect(ctx.destination);
+  g.gain.setValueAtTime(0, at); g.gain.linearRampToValueAtTime(.5, at + .01); g.gain.setValueAtTime(.5, at + d - .02); g.gain.linearRampToValueAtTime(0, at + d); o.start(at); o.stop(at + d);
+}
+const newCtx = () => new (window.AudioContext || window.webkitAudioContext)();
+function sonStop() { clearInterval(sonTimer); son?.ctx?.close(); if (son?.au) { son.au.pause(); URL.revokeObjectURL(son.au.src); } son = null; try { speechSynthesis.cancel(); } catch (e) { /* sans voix */ } awake(false); }
+function sonLoop() {   // l'horloge audio fait foi : les bips sont programmés trois secondes à l'avance, l'affichage suit
+  if (!sonOn() || son.fini) return;
+  const { ctx } = son, now = sonNow();
+  if (ctx) {
+    for (; son.i < BIPS.length && BIPS[son.i] < now + 3; son.i++) bip(ctx, son.t0 + BIPS[son.i]);
+    while (son.m < 20 && now >= (son.m + 1) * 60) if (++son.m > 1) voix(`Palier ${son.m - 1} terminé`);
+  }
+  while (son.n < BIPS.length && BIPS[son.n] <= now) son.n++;
+  if (son.n === BIPS.length) { son.fini = true; clearInterval(sonTimer); awake(false); if (ctx) setTimeout(() => voix('Test terminé'), 800); draw(); return; }
+  const e = $('#sg'); if (e) e.innerHTML = sonGauge();
+}
+function sonGauge() {
+  const now = sonNow(), g = palier(son.n), p = Math.min(g.p, PAL.length - 1);
+  return `<div class="ph"><div><small>Palier</small><div class="big">${p}</div></div><div><small>Vitesse</small><div class="big">${vit(p)} <small>km/h</small></div></div></div>
+<div class="jg">${Array.from({ length: g.of }, (_, i) => `<i class="${i < g.k || son.fini ? 'on' : ''}"></i>`).join('')}</div><div class="ps" aria-hidden="true">${PAL.map((_, i) => `<span class="${i < g.p ? 'on' : i === g.p ? 'now' : ''}">${i}</span>`).join('')}</div>
+<div class="duo"><div><div class="big">${dist(son.n * TRAJET)}</div>distance</div><div><div class="big">${now < 0 ? 'Départ dans ' + Math.ceil(-now) : mmss(now * 1000)}</div>${now < 0 ? 'secondes' : 'temps'}</div></div>`;
+}
+const sonView = () => `<div class="live"><div class="lt"><b>Bande-son</b><button data-a="squit" class="x">${draft.sure === 'squit,1' ? 'Arrêter la bande-son ?' : 'Quitter'}</button></div><div id="sg">${sonGauge()}</div>${son.fini ? '<p class="rec">Test terminé : 20 paliers.</p>' : sonOn() ? `<button class="p go" data-a="spause">${son.pause ? 'Reprendre' : 'Pause'}</button>` : `${mp3 ? '<button class="p go" data-a="smp3">Lancer ma bande-son<small>départ au premier bip, après 35 s</small></button>' : '<label class="btn p go" for="sonfile"><span>Choisir ma bande-son<small>le MP3 reste sur cet appareil</small></span></label><input type="file" id="sonfile" accept="audio/*,.mp3">'}<div class="q duo2"><button data-a="sgo">Bips de l'appli</button>${mp3 ? '<button data-a="sdel">Retirer mon MP3</button>' : '<button data-a="stry">Essayer ces bips</button>'}</div>${msg()}`}</div>`;
+const help = t => `<div class="veil" data-a="aide"></div><div class="aide" role="dialog" aria-label="Consignes"><button data-a="aide">Fermer</button><h2>${esc(t.n)}</h2>${t.but ? `<p class="but">${esc(t.but)}</p>` : ''}${rich(t.cons || '')}${t.stop ? `<h3>Fin du test</h3>${rich(t.stop)}` : ''}${figs(t)}</div>`;
+const head = t => `<div class="ht"><h3>${esc(t.n)}</h3><button class="i" data-a="aide" aria-label="Consignes">i</button></div>`;
+const NAMES = { nav: 'Navette', saut: 'Saut', grip: 'Handgrip', smbt: 'Médecine-ball', v30: '30 mètres', terrain: '3/4 de terrain', sit: 'Souplesse', fla: 'Flamant' };
 const msg = () => `<p class="msg" role="status">${esc(note)}</p>`;
 function strip(t, vs, m) {                         // m : undefined = vue Prof, null = pas de résultat
   const mine = m !== undefined, all = m ? [...vs, m.v] : vs, u = esc(t.u);
@@ -140,7 +212,7 @@ function strip(t, vs, m) {                         // m : undefined = vue Prof, 
   const s = [...vs].sort((p, q) => p - q), md = s.length ? (s[(s.length - 1) >> 1] + s[s.length >> 1]) / 2 : null, L = t.low ? [b, a] : [a, b];
   return `<div class="strip"><div><b>${esc(t.n)}</b><small>${info}</small></div>
   <div><div class="ln">${vs.map(v => `<i style="left:${x(v)}%"></i>`).join('')}${m ? `<i class="me" style="left:${x(m.v)}%"></i>` : ''}</div><div class="ends"><span>${fmt(L[0], t)} ${u}</span><span>${fmt(L[1], t)} ${u}</span></div></div>
-  <div class="big">${mine ? (m ? fmt(m.v, t) + ' ' + u : '–') : md === null ? '–' : fmt(md, t) + ' ' + u + '<small style="font:14px Barlow">médiane</small>'}</div></div>`;
+  <div class="big">${mine ? (m ? fmt(m.v, t) + ' ' + u : '–') : md === null ? '–' : fmt(md, t) + ' ' + u + '<small style="font:14px Inter">médiane</small>'}</div></div>`;
 }
 
 // Position dans la base, pour le même sexe : bande = moitié centrale, trait = médiane
@@ -205,24 +277,32 @@ ${me.sex ? '' : '<p>Sans le sexe, le bilan ne peut pas donner vos niveaux.</p>'}
     const t = test(cur), done = tests.filter(x => last(me, x.id)).length, r = last(me, t.id);
     return `<section><h2>Mes tests</h2><p>${done} test${done > 1 ? 's' : ''} sur ${tests.length} passé${done > 1 ? 's' : ''}.</p>
 <div class="cols"><div class="list">${tests.map(x => { const l = last(me, x.id); return `<button data-a="cur" data-v="${esc(x.id)}" aria-pressed="${x === t}"><span>${esc(x.n)}</span><small>${l ? fmt(l.v, x) + ' ' + esc(unit(x, l.v)) : 'à passer'}</small></button>`; }).join('')}</div>
-<div class="pan" id="fiche"><h3>${esc(t.n)}</h3>${proto(t)}${chrono(t, true)}
+<div class="pan" id="fiche">${head(t)}${t.id === 'nav' && !manual ? `${record(me) ? `<p>Record : ${dist(record(me).tries[1])}, palier ${record(me).v}</p>` : ''}<button class="p go" data-a="rgo">Commencer le test</button><div class="row" style="margin-top:12px"><button data-a="man">Saisir à la main</button>${r ? '<button data-a="undo">Effacer mon dernier résultat</button>' : ''}</div>${msg()}</div></div></section>` : `${chrono(t, true)}
 <div class="f">${labels(t).map((l, i) => `<label>${l}${t.mode === 'loss' ? '' : ` (${esc(t.u)})`}<input id="try-${i}" data-try="${i}" autocomplete="off" value="${esc(draft[i] ?? '')}"></label>`).join('')}</div>
-<label class="c"><input type="checkbox" id="resp" ${draft.ok ? 'checked' : ''}><span>Le protocole a été respecté. Sinon, le résultat est gardé mais exclu des comparaisons et de la base.</span></label>
-<div class="row"><button class="p" data-a="save">Enregistrer le résultat</button>${r ? '<button data-a="undo">Effacer mon dernier résultat</button>' : ''}</div>${msg()}</div></div></section>`;
+<label class="c"><input type="checkbox" id="resp" ${draft.ok ? 'checked' : ''}><span>Protocole respecté</span></label>
+<div class="row"><button class="p" data-a="save">Enregistrer le résultat</button>${r ? '<button data-a="undo">Effacer mon dernier résultat</button>' : ''}</div>${msg()}</div></div></section>`}`;
   },
   resultats() {
     const N = Object.fromEntries(tests.map(t => [t.id, t])), H = me.res.filter(r => N[r.test]).sort((a, b) => b.at - a.at);
     return `<section><h2>Mes résultats</h2><div class="row" style="margin:12px 0"><button data-a="cmp" data-v="base" aria-pressed="${cmp === 'base'}" class="${cmp === 'base' ? 'p' : ''}">Base STAPS, même sexe</button><button data-a="cmp" data-v="groupe" aria-pressed="${cmp !== 'base'}" class="${cmp !== 'base' ? 'p' : ''}">Mon groupe</button></div>
 ${cmp === 'base' && !me.sex ? '<p>Précisez votre sexe dans Profil pour vous situer dans la base. En attendant, voici la comparaison avec votre groupe.</p>' : ''}
 ${cmp === 'base' && me.sex ? `<p>Votre dernier résultat est le grand point. La bande couvre la moitié centrale de la base (${esc(ref?.label || 'vide')}), le trait marque la médiane. Le meilleur est toujours à droite.</p>${tests.map(x => band(x, last(me, x.id) || null)).join('')}` : `<p>Votre dernier résultat, en grand point, parmi ceux du groupe. Le meilleur est toujours à droite.</p>${tests.map(x => strip(x, stats?.v?.[x.id] || [], last(me, x.id) || null)).join('')}`}</section>
-<section class="narrow"><h2>Historique</h2>${H.length ? `<table><thead><tr><th>Date</th><th>Test</th><th>Résultat</th></tr></thead><tbody>${H.map(r => `<tr><td>${new Date(r.at).toLocaleDateString('fr-FR')}</td><td>${esc(N[r.test].n)}</td><td><b>${fmt(r.v, N[r.test])}</b> ${esc(unit(N[r.test], r.v))}${r.ok ? '' : '<br><span class="off">Hors protocole</span>'}</td></tr>`).join('')}</tbody></table>` : '<p>Aucun résultat pour le moment.</p>'}</section>`;
+<section class="narrow"><h2>Historique</h2>${H.length ? `<table><thead><tr><th>Date</th><th>Test</th><th>Résultat</th></tr></thead><tbody>${H.map(r => `<tr><td>${new Date(r.at).toLocaleDateString('fr-FR')}</td><td>${esc(N[r.test].n)}</td><td><b>${fmt(r.v, N[r.test])}</b> ${esc(unit(N[r.test], r.v))}${live(r) ? `<br><small>${dist(r.tries[1])} en ${mmss(r.tries[2] * 1000)}</small>` : ''}${r.ok ? '' : '<br><span class="off">Hors protocole</span>'}</td></tr>`).join('')}</tbody></table>` : '<p>Aucun résultat pour le moment.</p>'}</section>`;
   },
   bilan() {
     return `<section>${sheet(me, stats?.name || '')}${embedded ? '' : '<div class="row" style="margin-top:14px;justify-content:center"><button class="p" data-a="pbil">Imprimer ou enregistrer en PDF</button></div>'}</section>`;
   }
 };
 // Rubriques de l'appli Prof : dans l'en-tête de prof.html, dans la page pour la démonstration
-const ptabs = () => [['resultats', 'Résultats'], ['membres', 'Membres'], ['teams', 'Teams'], ['tests', 'Tests'], ['base', 'Base anonyme'], ['reglages', 'Paramètres']].map(([k, l]) => `<button data-a="tab" data-v="${k}" aria-pressed="${P.tab === k}">${l}</button>`).join('');
+const ICO = {
+  resultats: '<path d="M4 20V11M10 20V4M16 20v-6M21 20H3"/>',
+  membres: '<path d="M4 4h5v5H4zM15 4h5v5h-5zM4 15h5v5H4zM15 15h2v2M20 14v3M15 20h2M20 20v0"/>',
+  teams: '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0M16 4.8a3.5 3.5 0 0 1 0 6.4M18.5 14.5A6.5 6.5 0 0 1 21.5 20"/>',
+  tests: '<circle cx="12" cy="14" r="7.5"/><path d="M12 14V10M9.5 2.5h5"/>',
+  base: '<ellipse cx="12" cy="5.5" rx="8" ry="3"/><path d="M4 5.5v13c0 1.7 3.6 3 8 3s8-1.3 8-3v-13M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/>',
+  reglages: '<path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.7"/><circle cx="8" cy="17" r="2.7"/>'
+};
+const ptabs = () => [['resultats', 'Résultats'], ['membres', 'Membres'], ['teams', 'Teams'], ['tests', 'Tests'], ['base', 'Base anonyme'], ['reglages', 'Paramètres']].map(([k, l]) => `<button data-a="tab" data-v="${k}" aria-pressed="${P.tab === k}" title="${l}"><svg viewBox="0 0 24 24" aria-hidden="true">${ICO[k]}</svg><span>${l}</span></button>`).join('');
 const V = {
   individuel() {
     if (!me) return gate('mon espace', 'c');
@@ -231,10 +311,10 @@ const V = {
   team() {
     if (!team) return gate("l'espace Team", 't');
     const t = test(cur);
-    return `<section><h2>${esc(team.name)}</h2><p>Choisissez l'atelier, puis entrez le résultat de chaque participant. Tout s'enregistre au fur et à mesure.</p>
-<div class="row" style="margin:16px 0">${tests.map(x => `<button data-a="cur" data-v="${esc(x.id)}" class="${x === t ? 'p' : ''}" aria-pressed="${x === t}">${esc(x.n)}</button>`).join('')}</div>
-<div class="cols"><div class="pan"><h3>${esc(t.n)}</h3>${proto(t)}${chrono(t)}${t.mode === 'loss' ? `<div class="bar"><label>Participant<select id="who" data-d="who">${opt([['', 'Choisir'], ...mates.map(p => [String(p.num), 'N° ' + p.num])], String(draft.who ?? ''))}</select></label><button class="p" data-a="tloss">Enregistrer pour ce participant</button></div>` : ''}</div>
-<div><div class="scroll"><table class="tries"><thead><tr><th>N°</th>${labels(t).map(l => `<th>${l}</th>`).join('')}<th>Retenu (${esc(t.u)})</th><th>Protocole respecté</th></tr></thead><tbody>${mates.map((p, i) => { const r = recent(p, t.id), o = last(p, t.id), a = draft['r' + p.code] || (r ? spread(t, r) : []); return `<tr><td><b>${esc(p.num)}</b></td>${labels(t).map((l, j) => `<td><input id="p-${i}-${j}" data-p="${i}" aria-label="${l}, n° ${esc(p.num)}" autocomplete="off" value="${esc(a[j] ?? '')}"></td>`).join('')}<td>${o ? `<b>${fmt(o.v, t)}</b>${r ? '' : `<br><small>le ${new Date(o.at).toLocaleDateString('fr-FR')}</small>`}` : '–'}</td><td><input type="checkbox" id="k-${i}" data-k="${i}" aria-label="Protocole respecté, n° ${esc(p.num)}" ${r?.ok ? 'checked' : ''} ${r ? '' : 'disabled'}></td></tr>`; }).join('')}</tbody></table></div>${msg()}</div></div></section>
+    return `<section><h2>${esc(team.name)}</h2>
+<div class="at">${tests.map(x => `<button data-a="cur" data-v="${esc(x.id)}" class="${x === t ? 'p' : ''}" aria-pressed="${x === t}">${esc(NAMES[x.id] || x.n)}</button>`).join('')}</div>
+${t.id === 'nav' && !manual ? `${head(t)}<p>Qui court ?</p><div class="who">${mates.map(p => { const o = last(p, 'nav'); return `<button data-a="rgo" data-v="${esc(p.code)}"><b>N° ${esc(p.num)}</b><small>${o ? `${fmt(o.v, t)} ${esc(unit(t, o.v))}${live(o) ? `, ${dist(o.tries[1])}` : ''}` : 'à passer'}</small></button>`; }).join('')}</div>${msg()}<button data-a="man">Saisir à la main</button></section>` : `<div class="cols"><div class="pan">${head(t)}${chrono(t)}${t.mode === 'loss' ? `<div class="bar"><label>Participant<select id="who" data-d="who">${opt([['', 'Choisir'], ...mates.map(p => [String(p.num), 'N° ' + p.num])], String(draft.who ?? ''))}</select></label><button class="p" data-a="tloss">Enregistrer pour ce participant</button></div>` : ''}</div>
+<div><div class="scroll"><table class="tries"><thead><tr><th>N°</th>${labels(t).map(l => `<th>${l}</th>`).join('')}<th>Retenu (${esc(t.u)})</th><th>Protocole respecté</th></tr></thead><tbody>${mates.map((p, i) => { const r = recent(p, t.id), o = last(p, t.id), a = draft['r' + p.code] || (r ? spread(t, r) : []); return `<tr><td><b>${esc(p.num)}</b></td>${labels(t).map((l, j) => `<td><input id="p-${i}-${j}" data-p="${i}" aria-label="${l}, n° ${esc(p.num)}" autocomplete="off" value="${esc(a[j] ?? '')}"></td>`).join('')}<td>${o ? `<b>${fmt(o.v, t)}</b>${r ? '' : `<br><small>le ${new Date(o.at).toLocaleDateString('fr-FR')}</small>`}` : '–'}</td><td><input type="checkbox" id="k-${i}" data-k="${i}" aria-label="Protocole respecté, n° ${esc(p.num)}" ${r?.ok ? 'checked' : ''} ${r ? '' : 'disabled'}></td></tr>`; }).join('')}</tbody></table></div>${msg()}</div></div></section>`}
 <section><h2>Avancement de la Team</h2>${matrix(mates)}</section>${install()}`;
   },
   prof() {
@@ -272,11 +352,11 @@ ${L.map(t => `<div class="pan" style="margin-bottom:14px"><h3>${esc(t.name)}</h3
   },
   tests() {
     const t = test(P.ed || cur); if (!t) return `<section><h2>Catalogue des tests</h2><p>La base est vide.</p><button class="p" data-a="init">Créer les huit tests de départ</button>${msg()}</section>`;
-    return `<section><h2>Catalogue des tests</h2><p>Modifiez une fiche ici : elle s'affiche ensuite dans les applis Individuel et Team. Une ligne qui commence par « • » devient un point de liste.</p>
+    return `<section><h2>Catalogue des tests</h2><p>Les fiches de poste complètes : consignes, rôles, organisation et matériel. Les participants n'ont que les consignes, derrière le bouton « i ».</p>
 <div class="cols"><div><div class="list">${tests.map(x => { return `<button data-a="ed" data-v="${esc(x.id)}" aria-pressed="${x === t}"><span>${esc(x.n)}</span><small>${x.cons ? 'fiche prête' : 'à compléter'}</small></button>`; }).join('')}</div><p><button data-a="newtest">Ajouter un test</button></p>${msg()}</div>
-<div class="pan"><div class="f"><label>Nom du test<input id="t-n" data-t="n" value="${esc(t.n)}"></label><label>Unité<input id="t-u" data-t="u" value="${esc(t.u)}"></label><label>Nombre d'essais<select id="t-tr" data-t="tr">${opt(['1', '2', '3', ...(t.tr > 3 ? [String(t.tr)] : [])], String(t.tr))}</select></label><label>Meilleur résultat<select id="t-low" data-t="low">${opt([['', 'Le plus élevé'], ['1', 'Le plus bas']], t.low ? '1' : '')}</select></label><label>Place dans le bilan<select id="t-dom" data-t="dom">${opt([['', 'Hors bilan'], ...DOMS.map(d => [d, d])], t.dom || '')}</select></label></div>
+<div class="pan">${P.edit ? '' : `<h3>${esc(t.n)}</h3>${t.id === 'nav' ? '<button class="p go" data-a="sopen" style="margin:4px 0 18px">Ouvrir la bande-son</button>' : ''}${proto(t)}`}<div class="row" style="margin-bottom:14px"><button data-a="edit">${P.edit ? 'Revenir à la fiche' : 'Modifier la fiche et le barème'}</button></div>${P.edit ? `<p>Une ligne qui commence par « • » devient un point de liste.</p><div class="f"><label>Nom du test<input id="t-n" data-t="n" value="${esc(t.n)}"></label><label>Unité<input id="t-u" data-t="u" value="${esc(t.u)}"></label><label>Nombre d'essais<select id="t-tr" data-t="tr">${opt(['1', '2', '3', ...(t.tr > 3 ? [String(t.tr)] : [])], String(t.tr))}</select></label><label>Meilleur résultat<select id="t-low" data-t="low">${opt([['', 'Le plus élevé'], ['1', 'Le plus bas']], t.low ? '1' : '')}</select></label><label>Place dans le bilan<select id="t-dom" data-t="dom">${opt([['', 'Hors bilan'], ...DOMS.map(d => [d, d])], t.dom || '')}</select></label></div>
 <h3 style="margin-top:18px">Seuils des niveaux</h3><p>${t.low ? 'Temps ou score maximal' : 'Valeur minimale'} pour atteindre chaque niveau. ${window.CP_LEVELS?.[t.id] ? 'Barème repris de votre fichier Recherche L3, modifiable ici.' : 'Ce test n\'a pas de barème de départ : saisissez vos seuils quand vous aurez collecté assez de résultats.'}</p>${window.CP_LEVELS?.[t.id] ? '' : collected(t)}${['F', 'H'].map(x => `<div class="f lv"><b>${x === 'F' ? 'Femmes' : 'Hommes'}</b>${[0, 1, 2, 3].map(i => { const h = t.lv?.[x]?.[i] || {}, z = v => fmt(v, t); return `<label>Niveau ${i + 2}<input id="lv-${x}${i}" data-lv="${x}${i}" autocomplete="off" value="${h.s != null ? esc(String(h.s).replace('.', ',')) : ''}" placeholder="${h.lo != null && h.hi != null ? `${z(h.lo)} à ${z(h.hi)}` : h.hi != null ? `${t.low ? '≥' : '≤'} ${z(h.hi)}` : h.lo != null ? `${t.low ? '<' : '>'} ${z(h.lo)}` : 'à saisir'}"></label>`; }).join('')}</div>`).join('')}
-${PF.map(([k, l]) => `<label style="display:block;margin-top:12px;font-weight:500">${l}<textarea id="t-${k}" data-t="${k}">${esc(t[k])}</textarea></label>`).join('')}<div class="row" style="margin-top:14px">${sure(['rmtest', t.id], 'Retirer ce test', 'Confirmer le retrait')}</div></div></div></section>`;
+${PF.map(([k, l]) => `<label style="display:block;margin-top:12px;font-weight:500">${l}<textarea id="t-${k}" data-t="${k}">${esc(t[k])}</textarea></label>`).join('')}<div class="row" style="margin-top:14px">${sure(['rmtest', t.id], 'Retirer ce test', 'Confirmer le retrait')}</div>` : ''}</div></div></section>`;
   },
   base() {
     return `<section><h2>Base anonyme</h2><p>Tous les groupes réunis. Seuls les résultats conformes des participants ayant donné leur accord sont exportés, sans nom, numéro ni code, et dans un ordre mélangé.</p>
@@ -318,6 +398,7 @@ addEventListener('beforeinstallprompt', e => { e.preventDefault(); prompt0 = e; 
 
 // ---- actions ----
 const paper = (c, html) => { const e = $('.sheet'); e.className = 'sheet ' + c; e.innerHTML = html; const im = [...e.querySelectorAll('img')]; Promise.all(im.map(x => x.decode().catch(() => 0))).then(() => window.print()); };
+function step(k) { const a = faits(runN()); run.log.push(k); const b = faits(runN()); note = b > a ? `Palier ${b} validé !` : ''; navigator.vibrate?.(b > a ? [60, 60, 60] : 25); keepRun(); }
 const field = id => ($(id)?.value || '').trim();
 const confirmed = (k, v) => { if (draft.sure === k + ',' + v) { delete draft.sure; return true; } draft.sure = k + ',' + v; return false; };
 const newPerson = async n => { const c = code22(), g = P.groups.find(x => x.id === P.gid), d = { num: n, group: P.gid, pub: g.pub, age: AGES[1], sex: '', consent: false, active: true }; await db.set('profiles/' + c, d); P.people.push({ ...d, code: c, res: [] }); return c; };
@@ -325,7 +406,23 @@ const wipe = async p => { for (const r of [...p.res]) await delResult(p, r); awa
 const swapTeams = async (a, b) => { for (const t of P.teams.filter(t => t.members.includes(a))) { t.members = b ? t.members.map(c => c === a ? b : c) : t.members.filter(c => c !== a); await db.patch('teams/' + t.id, { members: t.members }); await syncTeam(t); } };
 const go = (kind, c) => kind === 'c' ? loadMe(c) : loadTeam(c);
 const A = {
-  cur(v) { clear(); cur = v; if (innerWidth <= 760) setTimeout(() => $('#fiche')?.scrollIntoView({ block: 'start' })); },   // sur téléphone, la fiche est sous la liste
+  aide() { aide = !aide; }, man() { note = ''; manual = true; }, edit() { P.edit = !P.edit; },
+  async sopen() { clear(); if (!mp3) mp3 = await idb(o => o.get('nav')).catch(() => null) || null; son = { n: 0, i: 0, m: 0 }; scrollTo(0, 0); },
+  async smp3() { const au = new Audio(URL.createObjectURL(mp3)); try { await au.play(); } catch (e) { URL.revokeObjectURL(au.src); note = 'La lecture du MP3 a échoué sur cet appareil.'; return; } son = { au, n: 0, i: 0, m: 0 }; note = ''; awake(true); clearInterval(sonTimer); sonTimer = setInterval(sonLoop, 100); },
+  async sdel() { mp3 = null; note = ''; await idb(o => o.delete('nav')).catch(() => {}); },
+  stry() { const c = newCtx(); bip(c, c.currentTime + .1); bip(c, c.currentTime + .4, 1175, .4); setTimeout(() => c.close(), 2000); setTimeout(() => voix('Palier 1 terminé'), 900); },
+  sgo() { const ctx = newCtx(), t0 = ctx.currentTime + 6; ctx.resume(); son = { ctx, t0, i: 0, n: 0, m: 0 }; note = ''; voix('Préparez-vous'); for (const k of [3, 2, 1]) bip(ctx, t0 - k, 660, .12); bip(ctx, t0, 1175, .6); awake(true); clearInterval(sonTimer); sonTimer = setInterval(sonLoop, 100); },
+  async spause() { son.pause = !son.pause; if (son.au) await (son.pause ? son.au.pause() : son.au.play()); else await (son.pause ? son.ctx.suspend() : son.ctx.resume()); awake(!son.pause); },
+  squit() { if (sonOn() && !son.fini && !confirmed('squit', '1')) return; sonStop(); clear(); },
+  rgo(v) { clear(); run = { who: v || me.code, t0: 0, end: 0, log: [], pal: 0, ok: true }; scrollTo(0, 0); },
+  rstart() { run.t0 = Date.now(); awake(true); keepRun(); runClock(); },
+  rar() { step(2); }, rone() { step(1); }, rlate() { step(0); }, rundo() { run.log.pop(); note = ''; keepRun(); },
+  rend() { run.end = Date.now(); run.pal = faits(runN()); note = ''; awake(false); keepRun(); runClock(); },
+  rback() { run.t0 += Date.now() - run.end; run.end = 0; awake(true); keepRun(); runClock(); },
+  radj(v) { run.pal = Math.max(0, Math.min(PAL.length - 1, run.pal + +v)); keepRun(); },
+  async rsave() { const p = runner(), t = test('nav'), m = runN() * TRAJET; await addResult(p, t, run.pal, run.ok, APP === 'team' || (APP === 'demo' && view() === 'team') ? 'team' : 'individuel', [run.pal, m, Math.round(runMs() / 1000), run.log.filter(x => !x).length]); note = `N° ${p.num} : ${run.pal} ${unit(t, run.pal)}, ${dist(m)}, enregistré.`; run = null; keepRun(); },
+  rquit() { if ((run.t0 || run.log.length) && !confirmed('rquit', '1')) return; awake(false); run = null; clear(); keepRun(); runClock(); },
+  cur(v) { manual = false; clear(); cur = v; if (innerWidth <= 760) setTimeout(() => $('#fiche')?.scrollIntoView({ block: 'start' })); },   // sur téléphone, la fiche est sous la liste
   itab(v) { note = ''; itab = v; scrollTo(0, 0); }, cmp(v) { cmp = v; }, tab(v) { clear(); P.tab = v; P.qr = null; }, ed(v) { note = ''; P.ed = v; }, noqr() { P.qr = null; },
   go() {
     note = ''; if (t0) { stop(); return; } t0 = performance.now(); const loss = test(cur).mode === 'loss';
@@ -358,7 +455,7 @@ const A = {
   async trenew(v) { if (!confirmed('trenew', v)) return; const t = P.teams.find(x => x.id === v), old = t.key; t.key = code22(); await syncTeam(t); await db.patch('teams/' + v, { key: t.key }); await db.del('teamAccess/' + old); P.qr = { kind: 'team', id: v }; note = "Nouveau QR créé. L'ancien ne fonctionne plus."; },
   async trm(v) { if (!confirmed('trm', v)) return; const t = P.teams.find(x => x.id === v); await db.del('teamAccess/' + t.key); await db.del('teams/' + v); P.teams = P.teams.filter(x => x !== t); note = 'Team supprimée. Les résultats sont conservés.'; },
   async init() { for (const [id, t] of Object.entries(TESTS)) await db.set('tests/' + id, t); await loadTests(); },
-  async newtest() { const id = code22(), t = T('Nouveau test', 's', 0, false, 1, Math.max(0, ...tests.map(x => x.rank)) + 1); await db.set('tests/' + id, t); tests.push({ ...t, id }); P.ed = id; },
+  async newtest() { const id = code22(), t = T('Nouveau test', 's', 0, false, 1, Math.max(0, ...tests.map(x => x.rank)) + 1); await db.set('tests/' + id, t); tests.push({ ...t, id }); P.ed = id; P.edit = true; },
   async rmtest(v) { if (!confirmed('rmtest', v)) return; await db.del('tests/' + v); tests = tests.filter(t => t.id !== v); P.ed = ''; cur = tests[0]?.id || ''; note = 'Test retiré du catalogue. Les résultats déjà saisis ne sont pas effacés.'; },
   async rmarch(v) { if (!confirmed('rmarch', v)) return; await db.del('archives/' + v); P.archives = P.archives.filter(a => a.id !== v); if (P.archives.length) await publishRef(); else if (db.demo && window.CP_REF) await db.set('refs/base', window.CP_REF); else await db.del('refs/base'); note = 'Fichier retiré de la base.'; },
   copy() { const c = $('#csv'); navigator.clipboard?.writeText(c.value).then(() => say('Export copié.'), () => { c.select(); say('Copie refusée : le texte est sélectionné, copiez-le au clavier.'); }); return true; },
@@ -370,12 +467,13 @@ const A = {
   async as(c) { await loadMe(c); location.hash = 'individuel'; return true; }, async asteam(k) { await loadTeam(k); location.hash = 'team'; return true; },
   async install() { prompt0.prompt(); await prompt0.userChoice; prompt0 = null; }
 };
-const run = async f => { if (busy) return; busy = true; try { if (await f() !== true) draw(); } catch (e) { note = errTxt(e); draw(); } finally { busy = false; } };
-document.addEventListener('click', e => { const b = e.target.closest('[data-a]'); if (!b) return; if (draft.sure && !b.classList.contains('x')) delete draft.sure; run(() => A[b.dataset.a](b.dataset.v)); });
+const act = async f => { if (busy) return; busy = true; try { if (await f() !== true) draw(); } catch (e) { note = errTxt(e); draw(); } finally { busy = false; } };
+document.addEventListener('click', e => { const b = e.target.closest('[data-a]'); if (!b) return; if (draft.sure && !b.classList.contains('x')) delete draft.sure; act(() => A[b.dataset.a](b.dataset.v)); });
 document.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.closest('.gate')) $('.gate button').click(); });
-document.addEventListener('input', e => { const x = e.target, d = x.dataset; if (d.try) draft[d.try] = x.value; else if (x.id === 'resp') draft.ok = x.checked; else if (d.d) draft[d.d] = x.value; });
+document.addEventListener('input', e => { const x = e.target, d = x.dataset; if (d.try) draft[d.try] = x.value; else if (x.id === 'resp') draft.ok = x.checked; else if (x.id === 'rok') { run.ok = x.checked; keepRun(); } else if (d.d) draft[d.d] = x.value; });
 document.addEventListener('change', e => {
-  const x = e.target, d = x.dataset, later = f => setTimeout(() => run(f));
+  if (e.target.id === 'sonfile') { const f = e.target.files[0]; if (f) act(async () => { if (f.size !== MP3.size) { note = "Ce fichier n'est pas la bande-son sur laquelle la jauge est calée."; return; } mp3 = f; note = 'Bande-son prête.'; await idb(o => o.put(f, 'nav')).catch(() => { note = 'Bande-son prête pour cette fois : cet appareil ne peut pas la garder.'; }); }); return; }
+  const x = e.target, d = x.dataset, later = f => setTimeout(() => act(f));
   if (d.m) later(async () => { me[d.m] = x.type === 'checkbox' ? x.checked : x.value; await db.patch('profiles/' + me.code, { [d.m]: me[d.m] }); });
   else if (d.lv) { const t = test(P.ed || cur), v = num(x.value), S = d.lv[0], i = +d.lv[1]; if (x.value.trim() && v === null) { say('Entrez un nombre.'); return; }
     const L = JSON.parse(JSON.stringify(t.lv || {})); L[S] ??= [{}, {}, {}, {}]; if (v === null) delete L[S][i].s; else L[S][i].s = v;
@@ -396,7 +494,9 @@ document.addEventListener('change', e => {
 
 const view = () => APP !== 'demo' ? APP : ['individuel', 'team', 'prof'].includes(location.hash.slice(1)) ? location.hash.slice(1) : 'individuel';
 function draw() {
-  const f = document.activeElement?.id; $('#app').innerHTML = V[view()](); if ($('#pnav')) $('#pnav').innerHTML = db.teacher ? ptabs() : '';
+  const f = document.activeElement?.id; if (run && (view() === 'prof' || !runner())) run = null;
+  if (son && view() !== 'prof') sonStop();
+  document.body.classList.toggle('running', !!(run || son)); $('#app').innerHTML = (son ? sonView() : run ? liveView() : V[view()]()) + (aide && view() !== 'prof' ? help(run ? test('nav') : test(cur)) : ''); if ($('#pnav')) $('#pnav').innerHTML = db.teacher ? ptabs() : '';
   document.querySelectorAll('header nav a').forEach(a => a.hash.slice(1) === view() ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'));
   if (f) document.getElementById(f)?.focus({ preventScroll: true });
 }
@@ -408,7 +508,7 @@ async function openFromLink() {
   if (!c || (!db.demo && c.startsWith('Demo'))) return;   // code gardé d'une démonstration ouverte ici auparavant
   await go(k, c); if (k === 'c' ? me : team) keep(k, c); else note = 'Ce QR code ne fonctionne plus. Demandez-en un nouveau.';
 }
-addEventListener('hashchange', () => run(async () => { clear(); if (APP === 'demo') await demoLoad(); else if (APP !== 'prof') await openFromLink(); }));
+addEventListener('hashchange', () => act(async () => { clear(); if (APP === 'demo') await demoLoad(); else if (APP !== 'prof') await openFromLink(); }));
 async function demoLoad() { if (view() === 'prof') await loadProf(); else { if (me) await loadMe(me.code); if (!me) await loadMe(DEMO.me); if (team) mates = (await Promise.all(team.members.map(loadPerson))).filter(Boolean); else await loadTeam(DEMO.team); } }
 async function start(saved) {
   try {
@@ -420,6 +520,7 @@ async function start(saved) {
     else if (APP === 'prof') { if (db.demo || await db.check()) await loadProf(); }
     else await openFromLink();
   } catch (e) { note = errTxt(e); if (!db) { $('#app').textContent = note; return; } }
+  try { const k = JSON.parse(ls.get('cp-run') || 'null'); if (k?.t0 && Date.now() - k.t0 < 36e5) { run = k; if (view() === 'prof' || !runner()) run = null; else runClock(); } } catch (e) { run = null; }
   if (saved?.draft) { draft = saved.draft; cur = saved.cur || cur; P.tab = saved.tab || P.tab; itab = saved.itab || itab; }
   draw();
 }

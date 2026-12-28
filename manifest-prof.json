@@ -7,7 +7,7 @@
  "scope": "prof.html",
  "display": "standalone",
  "background_color": "#ffffff",
- "theme_color": "#b93a22",
+ "theme_color": "#e11d48",
  "icons": [
   {
    "src": "icons/prof-192.png",
