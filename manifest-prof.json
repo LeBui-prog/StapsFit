@@ -10,17 +10,17 @@
  "theme_color": "#0d0d0d",
  "icons": [
   {
-   "src": "icons/prof-192.png",
+   "src": "icons/staps-fit-prof-192.png",
    "sizes": "192x192",
    "type": "image/png"
   },
   {
-   "src": "icons/prof-512.png",
+   "src": "icons/staps-fit-prof-512.png",
    "sizes": "512x512",
    "type": "image/png"
   },
   {
-   "src": "icons/prof-coeur-512.png",
+   "src": "icons/staps-fit-prof-rond-512.png",
    "sizes": "512x512",
    "type": "image/png",
    "purpose": "maskable"

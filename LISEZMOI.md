@@ -42,3 +42,7 @@ Un résultat qui prend la place d'un autre sur le podium attend la validation de
 ## Importer des groupes avec leurs résultats
 
 Prof > Membres > « Importer des groupes avec leurs résultats » : fichier CSV, une ligne par participant, avec les colonnes `annee`, `groupe`, `nom`, `prenom`, `genre` (F ou G), puis une colonne par test, au nom exact du test. Un « ? » après une valeur la met à vérifier. « Retirer cet import » efface ces groupes et leurs résultats sans toucher à la base anonyme. Ce fichier contient des noms : ne jamais le déposer sur GitHub.
+
+## Installation sur iPhone
+
+Dans Safari et sur iPhone, `individuel.html` et `team.html` ne déclarent pas de manifeste : l'icône ajoutée à l'écran d'accueil doit ouvrir l'adresse affichée, avec le code du QR (après le « # »). En secours : « Copier mon lien » dans la page, « Coller mon lien » dans l'appli installée.
