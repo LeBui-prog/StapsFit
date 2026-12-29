@@ -68,7 +68,7 @@ function upgrade(m) {
 }
 
 let db, note = '', draft = {}, el = 0, t0 = 0, tick = 0, busy = false;
-let tests = [], cur = '', me = null, stats = null, ref = null, cmp = 'base', team = null, mates = [], itab = 'tests', ttab = 'ateliers', tstats = null, rf = { t: '', y: '', g: '', s: '' };
+let tests = [], cur = '', me = null, stats = null, team = null, mates = [], itab = 'tests', ttab = 'ateliers', tstats = null, rf = { t: '', y: '', g: '', s: '' };
 let P = { tab: 'resultats', gid: ls.get('cp-group'), groups: [], teams: [], people: [], old: [], archives: [], ed: '', qr: null };
 const say = m => { note = m; const e = $('.msg'); if (e) e.textContent = m; };
 const errTxt = e => /permission/i.test(e?.code || e?.message) ? 'Accès refusé : le QR a peut-être été renouvelé.' : /unavailable|offline/i.test(e?.code || e?.message) ? 'Pas de réseau : réessayez une fois connecté.' : 'Erreur : ' + (e?.code || e?.message || e);
@@ -89,7 +89,7 @@ const opt = (a, v) => a.map(x => { const [k, l] = Array.isArray(x) ? x : [x, x |
 const sansBar = t => +!Object.values(t.lv || {}).some(L => L.some(h => h.s != null));
 const loadTests = async () => { tests = (await db.list('tests')).sort((a, b) => sansBar(a) - sansBar(b) || a.rank - b.rank); for (const t of tests) { t.lvs ??= window.CP_LEVELS_STAPS?.[t.id]; if (t.id === 'sit' && t.lv?.H?.[2]?.s === 9.2) t.lv.H[2].s = 9.8; for (const k of ['cons', 'stop']) if (t.id === 'nav' && t[k] === window.CP_ANCIEN?.[k]) t[k] = TESTS.nav[k]; } if (!tests.some(t => t.id === cur)) cur = tests[0]?.id || ''; };
 const loadPerson = async c => { const p = await db.get('profiles/' + c); if (!p || !p.active) return null; p.code = c; p.res = await db.list(`profiles/${c}/results`); return p; };
-async function loadMe(c) { me = await loadPerson(c); if (me) me.id = await db.get('names/' + c).catch(() => null); [stats, ref] = me ? await Promise.all([db.get('stats/' + me.pub).catch(() => null), db.get('refs/base').catch(() => null)]) : [null, null]; if (me && !me.sex) itab = 'profil'; }
+async function loadMe(c) { me = await loadPerson(c); if (me) me.id = await db.get('names/' + c).catch(() => null); stats = me ? await db.get('stats/' + me.pub).catch(() => null) : null; if (me && !me.sex) itab = 'profil'; }
 async function loadTeam(k) { team = await db.get('teamAccess/' + k); mates = team ? (await Promise.all(team.members.map(c => loadPerson(c).catch(() => null)))).filter(Boolean).sort((a, b) => a.num - b.num) : []; tstats = mates[0] ? await db.get('stats/' + mates[0].pub).catch(() => null) : null; }
 async function loadProf() {
   const [g, tm, pr, rs, ar, nm] = await Promise.all([db.list('groups'), db.list('teams'), db.list('profiles'), db.all('results'), db.list('archives'), db.list('names').catch(() => [])]), noms = Object.fromEntries(nm.map(x => [x.id, x]));
@@ -471,29 +471,15 @@ const regles = t => t.stop ? `<div class="regl"><b>Règles de validation</b>${ri
 const head = t => `<div class="ht"><h3>${esc(t.n)}</h3><button class="i" data-a="aide" aria-label="Consignes">i</button></div>${t.but ? `<p class="but obj">${esc(t.but)}</p>` : ''}`;
 const NAMES = { nav: 'Navette', saut: 'Saut', grip: 'Handgrip', smbt: 'Médecine-ball', v30: '30 mètres', terrain: '3/4 de terrain', sit: 'Souplesse', fla: 'Flamant' };
 const msg = () => `<p class="msg" role="status">${esc(note)}</p>`;
-function strip(t, vs, m) {                         // m : undefined = vue Prof, null = pas de résultat
-  const mine = m !== undefined, all = m ? [...vs, m.v] : vs, u = esc(t.u);
-  const prev = m && me.res.filter(r => r.test === t.id && r.at < m.at).sort((a, b) => b.at - a.at)[0];
-  const info = !mine ? `${vs.length} résultat${vs.length > 1 ? 's' : ''} retenu${vs.length > 1 ? 's' : ''}` : !m ? 'Test à passer' : (m.ok ? 'Protocole respecté' : '<span class="off">Hors protocole</span>') + (prev ? `<br>Précédent : ${fmt(prev.v, t)} ${u}` : '');
-  if (!all.length) return `<div class="strip"><div><b>${esc(t.n)}</b><small>${info}</small></div><small>Pas encore de comparaison</small><div class="big">–</div></div>`;
-  const a = Math.min(...all), b = Math.max(...all), x = v => { const p = b === a ? 50 : (v - a) / (b - a) * 100; return t.low ? 100 - p : p; };
-  const s = [...vs].sort((p, q) => p - q), md = s.length ? (s[(s.length - 1) >> 1] + s[s.length >> 1]) / 2 : null, L = t.low ? [b, a] : [a, b];
-  return `<div class="strip"><div><b>${esc(t.n)}</b><small>${info}</small></div>
-  <div><div class="ln">${vs.map(v => `<i style="left:${x(v)}%"></i>`).join('')}${m ? `<i class="me" style="left:${x(m.v)}%"></i>` : ''}</div><div class="ends"><span>${fmt(L[0], t)} ${u}</span><span>${fmt(L[1], t)} ${u}</span></div></div>
-  <div class="big">${mine ? (m ? fmt(m.v, t) + ' ' + u : '–') : md === null ? '–' : fmt(md, t) + ' ' + u + '<small style="font:14px Inter">médiane</small>'}</div></div>`;
-}
-
-// Position dans la base, pour le même sexe : bande = moitié centrale, trait = médiane
-function band(t, m) {
-  const d = ref?.t?.[t.id]?.[me.sex], u = esc(t.u), who = me.sex === 'F' ? 'femmes' : 'hommes';
-  if (!d) return strip(t, [], m).replace('Pas encore de comparaison', 'Pas encore de repères pour ce test');
-  const lo = d.q[0], hi = d.q[18], x = v => { const p = Math.max(0, Math.min(100, hi === lo ? 50 : (v - lo) / (hi - lo) * 100)); return t.low ? 100 - p : p; };
-  const a = x(d.q[4]), b = x(d.q[14]), beat = m && d.q.filter(q => t.low ? q > m.v : q < m.v).length * 5, L = t.low ? [hi, lo] : [lo, hi];
-  const info = !m ? 'Test à passer' : !m.ok ? '<span class="off">Hors protocole</span>' : beat ? `Mieux qu'environ ${beat} % des ${who}` : `Parmi les 5 % de ${who} les plus en difficulté`;
-  const l = m?.ok && !t.dom && level(t, me.sex, m.v, pop), niv = l && l[0] === l[1] ? `<br>Niveau ${l[0]} sur 5` : '';   // test hors bilan : niveau dès que ses seuils sont saisis
-  return `<div class="strip"><div><b>${esc(t.n)}</b><small>${info}${niv}</small></div>
-  <div><div class="ln"><u style="left:${Math.min(a, b)}%;width:${Math.abs(b - a)}%"></u><s style="left:${x(d.q[9])}%"></s>${m ? `<i class="me" style="left:${x(m.v)}%"></i>` : ''}</div><div class="ends"><span>${fmt(L[0], t)} ${u}</span><span>médiane ${fmt(d.q[9], t)} · ${d.n} résultats</span><span>${fmt(L[1], t)} ${u}</span></div></div>
-  <div class="big">${m ? fmt(m.v, t) + ' ' + u : '–'}</div></div>`;
+// Résultats d'un groupe pour un test (appli Prof)
+function strip(t, vs) {
+  const u = esc(t.u), n = vs.length, h = `<div><b>${esc(t.n)}</b><small>${n} résultat${n > 1 ? 's' : ''} retenu${n > 1 ? 's' : ''}</small></div>`;
+  if (!n) return `<div class="strip">${h}<small>Pas encore de comparaison</small><div class="big">–</div></div>`;
+  const s = [...vs].sort((p, q) => p - q), a = s[0], b = s[n - 1], x = v => { const p = b === a ? 50 : (v - a) / (b - a) * 100; return t.low ? 100 - p : p; };
+  const md = (s[(n - 1) >> 1] + s[n >> 1]) / 2, L = t.low ? [b, a] : [a, b];
+  return `<div class="strip">${h}
+  <div><div class="ln">${vs.map(v => `<i style="left:${x(v)}%"></i>`).join('')}</div><div class="ends"><span>${fmt(L[0], t)} ${u}</span><span>${fmt(L[1], t)} ${u}</span></div></div>
+  <div class="big">${fmt(md, t)} ${u}<small style="font:14px Inter">médiane</small></div></div>`;
 }
 
 // ---- bilan individuel (modèle UFR STAPS Reims) ----
@@ -562,12 +548,18 @@ ${me.sex ? '' : '<p>Sans le sexe, le bilan ne peut pas donner vos niveaux.</p>'}
 <label class="c"><input type="checkbox" id="resp" ${draft.ok ? 'checked' : ''}><span>Protocole respecté</span></label>
 <div class="row"><button class="p" data-a="save">Enregistrer le résultat</button>${r ? '<button data-a="undo">Effacer mon dernier résultat</button>' : ''}</div>${msg()}${regles(t)}</div></div></section>`}`;
   },
+  // Récapitulatif des performances, sans interprétation : celle-ci est dans le bilan
   resultats() {
-    const N = Object.fromEntries(tests.map(t => [t.id, t])), H = me.res.filter(r => N[r.test]).sort((a, b) => b.at - a.at);
-    return `<section><h2>Mes résultats</h2><div class="row" style="margin:12px 0"><button data-a="cmp" data-v="base" aria-pressed="${cmp === 'base'}" class="${cmp === 'base' ? 'p' : ''}">Base STAPS, même sexe</button><button data-a="cmp" data-v="groupe" aria-pressed="${cmp !== 'base'}" class="${cmp !== 'base' ? 'p' : ''}">Mon groupe</button></div>
-${cmp === 'base' && !me.sex ? '<p>Précisez votre sexe dans Profil pour vous situer dans la base. En attendant, voici la comparaison avec votre groupe.</p>' : ''}
-${cmp === 'base' && me.sex ? `<p>Votre dernier résultat est le grand point. La bande couvre la moitié centrale de la base (${esc(ref?.label || 'vide')}), le trait marque la médiane. Le meilleur est toujours à droite.</p>${tests.map(x => band(x, last(me, x.id) || null)).join('')}` : `<p>Votre dernier résultat, en grand point, parmi ceux du groupe. Le meilleur est toujours à droite.</p>${tests.map(x => strip(x, stats?.v?.[x.id] || [], last(me, x.id) || null)).join('')}`}</section>
-<section class="narrow"><h2>Historique</h2>${H.length ? `<table><thead><tr><th>Date</th><th>Test</th><th>Résultat</th></tr></thead><tbody>${H.map(r => `<tr><td>${new Date(r.at).toLocaleDateString('fr-FR')}</td><td>${esc(N[r.test].n)}</td><td><b>${fmt(r.v, N[r.test])}</b> ${esc(unit(N[r.test], r.v))}${live(r) ? `<br><small>${dist(r.tries[1])} en ${mmss(r.tries[2] * 1000)}</small>` : ''}${r.ok ? '' : '<br><span class="off">Hors protocole</span>'}</td></tr>`).join('')}</tbody></table>` : '<p>Aucun résultat pour le moment.</p>'}</section>`;
+    const jour = r => new Date(r.at).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' }), n = tests.filter(t => last(me, t.id)).length;
+    const val = (r, t) => `<b>${fmt(r.v, t)}</b> ${esc(unit(t, r.v))}`;
+    const ess = (r, t) => {
+      if (live(r)) return `<p class="pe1">${dist(r.tries[1])} parcourus en ${mmss(r.tries[2] * 1000)}</p>`;
+      const T = r.tries || []; if (T.filter(x => x !== null && x !== '').length < 2) return '';
+      const L = t.mode === 'hands' ? ['Dom. 1', 'Non dom. 1', 'Dom. 2', 'Non dom. 2'] : labels(t), f = i => T.map((x, k) => [x, k]).filter(([x, k]) => typeof x === 'number' && (t.mode !== 'hands' || k % 2 === i)).sort((a, b) => t.low ? a[0] - b[0] : b[0] - a[0])[0]?.[1], best = t.mode === 'hands' ? [f(0), f(1)] : [f()];
+      return `<ul class="tr">${T.map((x, k) => x === null || x === '' ? '' : `<li class="${best.includes(k) ? 'on' : ''}"><small>${L[k]}</small>${x === 'N' ? 'Nul' : fmt(x, t)}</li>`).join('')}</ul>${t.mode === 'hands' ? '<p class="pe1">Résultat : moyenne du meilleur essai de chaque main</p>' : ''}`;
+    };
+    return `<section class="narrow"><h2>Mes résultats</h2><p>${n} test${n > 1 ? 's' : ''} sur ${tests.length} passé${n > 1 ? 's' : ''}.</p><ul class="rs">${tests.map(t => { const H = me.res.filter(r => r.test === t.id).sort((a, b) => b.at - a.at), r = H[0];
+      return `<li class="${r ? '' : 'vide'}"><div class="rh"><div><h3>${esc(t.n)}</h3><small>${r ? jour(r) : 'À passer'}</small></div>${r ? `<div class="rv">${val(r, t)}</div>` : ''}</div>${r ? `${r.ok ? '' : '<p class="off">Hors protocole</p>'}${ess(r, t)}` : ''}${H.length > 1 ? `<details><summary>${H.length - 1} passage${H.length > 2 ? 's' : ''} précédent${H.length > 2 ? 's' : ''}</summary>${H.slice(1).map(h => `<p><span>${jour(h)}${h.ok ? '' : ', hors protocole'}</span><span>${val(h, t)}</span></p>`).join('')}</details>` : ''}</li>`; }).join('')}</ul></section>`;
   },
   bilan() {
     return `<section>${sheet(me, stats?.name || '')}${embedded ? '' : '<div class="row" style="margin-top:14px;justify-content:center"><button class="p" data-a="pbil">Imprimer ou enregistrer en PDF</button></div>'}</section>`;
@@ -741,7 +733,7 @@ const A = {
   rquit() { if ((run.t0 || run.log.length) && !confirmed('rquit', '1')) return; awake(false); run = null; clear(); keepRun(); runClock(); },
   cur(v) { manual = false; clear(); cur = v; if (innerWidth <= 760) setTimeout(() => $('#fiche')?.scrollIntoView({ block: 'start' })); },   // sur téléphone, la fiche est sous la liste
   ttab(v) { clear(); ttab = v; scrollTo(0, 0); },
-  itab(v) { note = ''; itab = v; scrollTo(0, 0); }, cmp(v) { cmp = v; }, tab(v) { clear(); P.tab = v; P.qr = null; P.refus = null; }, ed(v) { note = ''; P.ed = v; }, noqr() { P.qr = null; },
+  itab(v) { note = ''; itab = v; scrollTo(0, 0); }, tab(v) { clear(); P.tab = v; P.qr = null; P.refus = null; }, ed(v) { note = ''; P.ed = v; }, noqr() { P.qr = null; },
   go() {
     note = ''; if (t0) { stop(); return; } t0 = performance.now(); const loss = test(cur).mode === 'loss';
     tick = setInterval(() => { if (loss && secs() >= LIMIT) { stop(); el = LIMIT * 1000; draft[0] = String(draft.loss || 0); note = 'Une minute écoulée : le test est terminé.'; draw(); return; } const c = $('#clk'); if (c) c.textContent = clock(); }, 100);
