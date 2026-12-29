@@ -35,20 +35,36 @@ function seed() {
   });
   m['teams/a'] = { name: 'Team A', group: 'g1', members: codes.slice(0, 4), key: DEMO.team };
   m['teamAccess/' + DEMO.team] = { name: 'Team A', members: codes.slice(0, 4) };
+  seedNoms(m);
   return m;
+}
+
+// Année universitaire : elle commence en août
+const annee = at => { const d = new Date(at); return d.getFullYear() - (d.getMonth() < 7 ? 1 : 0); };
+
+// Noms fictifs et second groupe, pour l'onglet Records
+function seedNoms(m) {
+  const an = annee(Date.now()), R = window.CP_REF.t, A = ['Hugo Lambert', 'Inès Moreau', 'Karim Benali', '', 'Lucas Petit', 'Chloé Garnier', 'Théo Marchand', 'Sarah Nguyen'], B = ['Nathan Roussel', 'Manon Leroy', 'Yanis Haddad', 'Jade Colin', 'Maxime Faure', 'Léa Fontaine', '', 'Emma Barbier'];
+  A.forEach((n, i) => { const c = 'DemoParticipant' + (i + 1), p = m['profiles/' + c]; if (!p) return; p.ident = `G1${i % 2 ? 'F' : 'G'}${an}E${(i >> 1) + 1}`; if (n) m['names/' + c] = { prenom: n.split(' ')[0], nom: n.split(' ')[1], aff: i !== 4 }; });
+  if (m['groups/g1']) m['groups/g1'].an = an;
+  m['groups/g2'] = { name: 'Groupe 2', pub: 'demoStats2', at: 2, an: an - 1 };
+  B.forEach((n, i) => {
+    const c = 'DemoAncien' + (i + 1), s = i % 2 ? 'F' : 'H'; m['profiles/' + c] = { num: i + 1, group: 'g2', pub: 'demoStats2', age: AGES[1], sex: s, consent: true, active: true, ident: `G2${s === 'F' ? 'F' : 'G'}${an - 1}E${(i >> 1) + 1}` }; if (n) m['names/' + c] = { prenom: n.split(' ')[0], nom: n.split(' ')[1], aff: i !== 3 };
+    Object.keys(TESTS).forEach((t, j) => { m[`profiles/${c}/results/${t}-1`] = { test: t, v: +R[t][s].q[(i * 5 + j * 7 + 3) % 19].toFixed(TESTS[t].dec), ok: true, at: Date.UTC(an - 1, 9, 14 + i, 9), by: 'team' }; });
+  });
 }
 
 // Démonstration déjà ouverte avec une version précédente : ajoute les fiches sans toucher aux textes saisis
 function upgrade(m) {
-  const n = m['meta/v']?.n || 0; if (n === 5) return;
+  const n = m['meta/v']?.n || 0; if (n === 6) return;
   // Barème exact : remplace les seuils déduits, garde ceux saisis à la main
   for (const [id, lv] of Object.entries(window.CP_LEVELS || {})) { const t = m['tests/' + id]; if (t) t.lv = Object.fromEntries(['F', 'H'].map(s => [s, lv[s].map((h, i) => { const o = t.lv?.[s]?.[i]; return o?.s != null && !['nav', 'fla'].includes(id) ? { s: o.s } : h; })])); }
   if (n < 4) for (const [id, f] of Object.entries(TESTS)) { const t = m['tests/' + id]; if (!t) continue; for (const k of ['u', 'tr', 'mode', 'imgs']) if (f[k] != null) t[k] = f[k]; for (const [k] of PF) if (!t[k] && f[k]) t[k] = f[k]; }
-  m['meta/v'] = { n: 5 };
+  if (n) seedNoms(m); m['meta/v'] = { n: 6 };
 }
 
 let db, note = '', draft = {}, el = 0, t0 = 0, tick = 0, busy = false;
-let tests = [], cur = APP === 'demo' ? 'smbt' : '', me = null, stats = null, ref = null, cmp = 'base', team = null, mates = [], itab = 'tests';
+let tests = [], cur = APP === 'demo' ? 'smbt' : '', me = null, stats = null, ref = null, cmp = 'base', team = null, mates = [], itab = 'tests', ttab = 'ateliers', tstats = null, rf = { t: '', y: '', g: '', s: '' };
 let P = { tab: 'resultats', gid: ls.get('cp-group'), groups: [], teams: [], people: [], old: [], archives: [], ed: '', qr: null };
 const say = m => { note = m; const e = $('.msg'); if (e) e.textContent = m; };
 const errTxt = e => /permission/i.test(e?.code || e?.message) ? 'Accès refusé : le QR a peut-être été renouvelé.' : /unavailable|offline/i.test(e?.code || e?.message) ? 'Pas de réseau : réessayez une fois connecté.' : 'Erreur : ' + (e?.code || e?.message || e);
@@ -67,26 +83,74 @@ const opt = (a, v) => a.map(x => { const [k, l] = Array.isArray(x) ? x : [x, x |
 // ---- chargement ----
 const loadTests = async () => { tests = (await db.list('tests')).sort((a, b) => a.rank - b.rank); if (!tests.some(t => t.id === cur)) cur = tests[0]?.id || ''; };
 const loadPerson = async c => { const p = await db.get('profiles/' + c); if (!p || !p.active) return null; p.code = c; p.res = await db.list(`profiles/${c}/results`); return p; };
-async function loadMe(c) { me = await loadPerson(c); [stats, ref] = me ? await Promise.all([db.get('stats/' + me.pub).catch(() => null), db.get('refs/base').catch(() => null)]) : [null, null]; if (me && !me.sex) itab = 'profil'; }
-async function loadTeam(k) { team = await db.get('teamAccess/' + k); mates = team ? (await Promise.all(team.members.map(c => loadPerson(c).catch(() => null)))).filter(Boolean).sort((a, b) => a.num - b.num) : []; }
+async function loadMe(c) { me = await loadPerson(c); if (me) me.id = await db.get('names/' + c).catch(() => null); [stats, ref] = me ? await Promise.all([db.get('stats/' + me.pub).catch(() => null), db.get('refs/base').catch(() => null)]) : [null, null]; if (me && !me.sex) itab = 'profil'; }
+async function loadTeam(k) { team = await db.get('teamAccess/' + k); mates = team ? (await Promise.all(team.members.map(c => loadPerson(c).catch(() => null)))).filter(Boolean).sort((a, b) => a.num - b.num) : []; tstats = mates[0] ? await db.get('stats/' + mates[0].pub).catch(() => null) : null; }
 async function loadProf() {
-  const [g, tm, pr, rs, ar] = await Promise.all([db.list('groups'), db.list('teams'), db.list('profiles'), db.all('results'), db.list('archives')]);
+  const [g, tm, pr, rs, ar, nm] = await Promise.all([db.list('groups'), db.list('teams'), db.list('profiles'), db.all('results'), db.list('archives'), db.list('names').catch(() => [])]), noms = Object.fromEntries(nm.map(x => [x.id, x]));
   P.archives = ar;
   P.groups = g.sort((a, b) => a.at - b.at); P.teams = tm;
-  const all = pr.map(p => ({ ...p, code: p.id, res: rs.filter(r => r.path.split('/')[1] === p.id) })).sort((a, b) => a.num - b.num);
+  const all = pr.map(p => ({ ...p, code: p.id, id: noms[p.id] || null, res: rs.filter(r => r.path.split('/')[1] === p.id) })).sort((a, b) => a.num - b.num);
   P.people = all.filter(p => p.active); P.old = all.filter(p => !p.active);   // anciens titulaires d'un numéro : restent dans la base anonyme
   if (!P.groups.some(x => x.id === P.gid)) P.gid = P.groups[0]?.id || '';
+  for (const p of P.people) if (!p.ident) await donneCode(p);
   await publish(); await publishRef();
 }
 const inGroup = () => P.people.filter(p => p.group === P.gid);
 const values = (people, id) => people.filter(p => p.consent).map(p => last(p, id)).filter(r => r?.ok).map(r => r.v);
 // Publie les valeurs du groupe, triées et sans code, pour les comparaisons de l'appli Individuel
 async function publish() {
+  const rec = recTop(recRows(false));
   for (const g of P.groups) {
     const v = {}, ppl = P.people.filter(p => p.group === g.id);
     for (const t of tests) { const a = values(ppl, t.id).sort((x, y) => x - y); if (a.length >= MIN_STATS) v[t.id] = a; }
-    const sig = JSON.stringify([v, g.name]); if (g.sig !== sig) { g.sig = sig; await db.set('stats/' + g.pub, { v, name: g.name }); }
+    const sig = JSON.stringify([v, g.name, rec]); if (g.sig !== sig) { g.sig = sig; await db.set('stats/' + g.pub, { v, name: g.name, rec, at: Date.now() }); }
   }
+}
+// ---- identité, à part des résultats ----
+// names/CODE = { prenom, nom, aff } : écrit par l'enseignant ; « aff », l'accord d'affichage, n'est modifié que par le participant.
+const nomDe = p => [p.id?.prenom, p.id?.nom].filter(Boolean).join(' ');
+async function idEcrit(p, d) { if (p.id) { await db.patch('names/' + p.code, d); Object.assign(p.id, d); } else { await db.set('names/' + p.code, d); p.id = { ...d }; } }
+const anGr = g => g.an || annee(g.at);
+// Numéro du groupe : celui écrit dans son nom, sinon son rang
+const numGr = g => (g.name.match(/(?:groupe|gr|g)\s*(\d{1,2})(?!\d)/i) || g.name.match(/(?:^|\D)(\d{1,2})$/) || [0, P.groups.indexOf(g) + 1])[1];
+// Code lisible, comme G2F2025E1 : groupe, F ou G, année, étudiant. Jamais attribué deux fois. Il identifie, il ne donne accès à rien.
+async function donneCode(p) {
+  const g = P.groups.find(x => x.id === p.group); if (!g || !p.sex) return;
+  const pre = `G${numGr(g)}${p.sex === 'F' ? 'F' : 'G'}${anGr(g)}E`; if (p.ident?.startsWith(pre)) return;
+  const n = Math.max(0, g.der?.[pre] || 0, ...[...P.people, ...P.old].filter(x => x.ident?.startsWith(pre)).map(x => +x.ident.slice(pre.length))) + 1;
+  g.der = { ...g.der, [pre]: n }; p.ident = pre + n; await db.patch('groups/' + g.id, { der: g.der }); await db.patch('profiles/' + p.code, { ident: p.ident });
+}
+
+// ---- records ----
+// Une ligne par participant, test et année. Pour les applis Individuel et Team : le nom si le participant l'a accepté, sinon « Anonyme »
+// s'il a accepté le partage de ses résultats ; les autres ne sont pas publiés. L'enseignant voit le numéro.
+function recRows(prof) {
+  const out = []; let k = 0;
+  for (const p of [...P.people, ...P.old]) {
+    const g = P.groups.find(x => x.id === p.group); k++; const nom = (prof || p.id?.aff) && nomDe(p); if (!p.sex || !(prof || nom || p.consent)) continue;
+    const top = {};
+    for (const r of p.res) { const t = tests.find(x => x.id === r.test), y = g ? anGr(g) : annee(r.at), i = r.test + y; if (t && r.ok && (!top[i] || mieux(t, r.v, top[i].v))) top[i] = { t: r.test, s: p.sex, g: g?.name || 'Ancien groupe', y: String(y), v: r.v, at: r.at, n: nom || (prof ? p.ident || `N° ${p.num}` : 'Anonyme'), k }; }
+    out.push(...Object.values(top));
+  }
+  for (const a of P.archives) for (const x of a.rows) { const [t, s, , v] = x.split('|'); k++; if (s) out.push({ t, s, g: 'Base importée', y: (a.name.match(/20\d\d/) || [String(new Date(a.at).getFullYear())])[0], v: +v, at: 0, n: 'Anonyme', k }); }
+  return out;
+}
+const recTri = (t, a) => a.sort((x, y) => x.v === y.v ? x.at - y.at : mieux(t, x.v, y.v) ? -1 : 1);
+// Les trois meilleurs de chaque case (test, genre, groupe, année) suffisent pour tous les filtres
+function recTop(rows) {
+  const c = {}; for (const r of rows) (c[[r.t, r.s, r.g, r.y]] ??= []).push(r);
+  return Object.keys(c).sort().flatMap(i => recTri(test(c[i][0].t), c[i]).slice(0, 3));
+}
+const medal = n => `<svg class="md m${n}" viewBox="0 0 32 40" role="img" aria-label="${['Or', 'Argent', 'Bronze'][n - 1]}"><path d="M7 0h7l4 13h-7zM25 0h-7l-4 13h7z"/><circle cx="16" cy="25" r="14"/><circle class="in2" cx="16" cy="25" r="10.5"/><text x="16" y="30" text-anchor="middle">${n}</text></svg>`;
+function podium(rows, t, s) {
+  const vus = new Set(), a = recTri(t, rows.filter(r => r.t === t.id && r.s === s && (!rf.y || r.y === rf.y) && (!rf.g || r.g === rf.g))).filter(r => !vus.has(r.k) && vus.add(r.k)).slice(0, 3);
+  return `<div><h4>${s === 'F' ? 'Femmes' : 'Hommes'}</h4>${a.length ? `<ol class="pod">${a.map(r => { const n = a.findIndex(x => x.v === r.v) + 1; return `<li>${medal(n)}<div><b>${esc(r.n)}</b><small>${esc(r.g)}, ${esc(r.y)}</small></div><strong>${esc(mes(r.v, t))}</strong></li>`; }).join('')}</ol>` : '<p class="vide">Pas encore de record.</p>'}</div>`;
+}
+function recView(rows, at) {
+  const u = k => [...new Set((rows || []).map(r => r[k]))].sort(), S = rf.s ? [rf.s] : ['F', 'H'];
+  if (rf.y && !u('y').includes(rf.y)) rf.y = ''; if (rf.g && !u('g').includes(rf.g)) rf.g = ''; if (rf.t && !tests.some(t => t.id === rf.t)) rf.t = '';
+  return `<section><h2>Records</h2><div class="rf">${[['t', 'Test', [['', 'Tous'], ...tests.map(t => [t.id, NAMES[t.id] || t.n])]], ['y', 'Année', [['', 'Toutes'], ...u('y').reverse()]], ['g', 'Groupe', [['', 'Tous'], ...u('g')]], ['s', 'Genre', [['', 'Tous'], ['F', 'Femmes'], ['H', 'Hommes']]]].map(([k, l, o]) => `<label>${l}<select id="rf-${k}" data-rf="${k}">${opt(o, rf[k])}</select></label>`).join('')}</div>${msg()}
+${rows?.length ? `<div class="recs ${rf.t ? 'un' : ''}">${tests.filter(t => !rf.t || t.id === rf.t).map(t => `<article><h3>${esc(t.n)}</h3><div class="${S.length > 1 ? 'fh' : ''}">${S.map(s => podium(rows, t, s)).join('')}</div></article>`).join('')}</div>${at ? `<p class="demo">Classement mis à jour le ${new Date(at).toLocaleString('fr-FR', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' })}, à l'ouverture de l'appli Prof.</p>` : ''}` : "<p>Les records s'afficheront ici après les premiers tests.</p>"}</section>`;
 }
 // Base anonyme : résultats importés et résultats des participants ayant donné leur accord, sous la forme { t: test, s: sexe, a: âge, v: valeur }
 const baseRows = () => [...P.archives.flatMap(a => a.rows.map(x => { const [t, s, g, v] = x.split('|'); return { t, s, a: g, v: +v }; })),
@@ -377,7 +441,7 @@ function sheet(p, group) {
   const txt = l => l[0] === l[1] ? l[0] : l[1] - l[0] === 1 ? `${l[0]} ou ${l[1]}` : `${l[0]} à ${l[1]}`;
   const why = !p.sex ? 'Précisez le sexe pour obtenir les niveaux.' : C.some(c => c.m && !c.m.ok) ? 'Un résultat hors protocole ne reçoit pas de niveau.' : C.some(c => !c.m) ? 'Le profil de forme apparaît quand les six tests sont passés.' : C.some(c => c.l && c.l[0] !== c.l[1]) ? 'Entre deux niveaux possibles, le radar retient le plus bas en attendant le seuil exact.' : '';
   return `<article class="bil"><div class="bt"><img src="icons/actif.png" alt="Actif" width="215" height="105"><h2>Mon Bilan<br><span>Condition Physique</span></h2></div>
-<table class="id"><tr><th>Nom Prénom</th><td><span class="hand"></span><small>Participant n° ${esc(p.num)}</small></td></tr><tr><th>Groupe</th><td>${esc(group)}</td></tr></table>
+<table class="id"><tr><th>Nom Prénom</th><td><span class="hand">${esc([p.id?.nom, p.id?.prenom].filter(Boolean).join(' '))}</span><small>${p.ident ? esc(p.ident) : `Participant n° ${esc(p.num)}`}</small></td></tr><tr><th>Groupe</th><td>${esc(group)}</td></tr></table>
 <div class="scroll"><table class="bg"><thead><tr><td></td>${C.map(c => `<th>${c.d}</th>`).join('')}</tr></thead><tbody><tr><td></td>${C.map(c => `<td>${esc(c.t ? c.t.short || c.t.n : '–')}</td>`).join('')}</tr>
 <tr><th>Résultats aux tests</th>${C.map(c => `<td>${c.m ? `<b>${fmt(c.m.v, c.t)}</b> ${esc(unit(c.t, c.m.v))}${c.m.ok ? '' : '<br><span class="off">Hors protocole</span>'}` : '–'}</td>`).join('')}</tr>
 <tr><th>Niveaux (1 à 5)</th>${C.map(c => `<td class="nv">${c.l ? txt(c.l) : '–'}</td>`).join('')}</tr></tbody></table></div>
@@ -393,11 +457,13 @@ ${why ? `<p class="why">${why}</p>` : ''}<p class="ft">UFR STAPS Reims</p></arti
 const gate = (what, id) => `<section class="gate"><h2>Ouvrir ${what}</h2><p>Scannez le QR code remis par votre enseignant avec l'appareil photo, ou saisissez le code inscrit dessous.</p><label>Code<input id="gate" autocomplete="off" autocapitalize="off" spellcheck="false"></label><button class="p" data-a="open" data-v="${id}">Ouvrir</button>${msg()}</section>`;
 // Les quatre rubriques de l'appli Individuel
 const IV = {
+  records: () => recView(stats?.rec, stats?.at),
   profil() {
-    return `<section class="narrow"><h2>Mon profil</h2><p>Vous êtes le participant n° ${esc(me.num)}${stats?.name ? `, ${esc(stats.name)}` : ''}. Aucun nom n'est demandé ni enregistré.</p>
+    return `<section class="narrow"><h2>Mon profil</h2><p>${nomDe(me) ? `<b>${esc(nomDe(me))}</b>, p` : 'P'}articipant n° ${esc(me.num)}${stats?.name ? `, ${esc(stats.name)}` : ''}${me.ident ? `, code <b>${esc(me.ident)}</b>` : ''}. </p>
 <div class="f" style="margin-top:18px"><label>Tranche d'âge<select id="me-age" data-m="age">${opt(AGES, me.age)}</select></label><label>Sexe (pour le barème)<select id="me-sex" data-m="sex">${opt(['', 'F', 'H'], me.sex)}</select></label></div>
 ${me.sex ? '' : '<p>Sans le sexe, le bilan ne peut pas donner vos niveaux.</p>'}
 <label class="c"><input type="checkbox" id="me-consent" data-m="consent" ${me.consent ? 'checked' : ''}><span>J'accepte que mes résultats servent, sans mon numéro ni mon code, aux comparaisons du groupe et à la base anonyme.</span></label>${msg()}
+<label class="c"><input type="checkbox" id="me-aff" data-aff="1" ${me.id?.aff ? 'checked' : ''}><span>J'accepte que mon prénom et mon nom soient affichés dans les records, visibles par tous les groupes. Sinon, mes records restent anonymes.</span></label>
 <div class="row" style="margin-top:14px"><button class="p" data-a="itab" data-v="tests">Passer mes tests</button></div></section>${install()}`;
   },
   tests() {
@@ -422,6 +488,7 @@ ${cmp === 'base' && me.sex ? `<p>Votre dernier résultat est le grand point. La 
 };
 // Rubriques de l'appli Prof : dans l'en-tête de prof.html, dans la page pour la démonstration
 const ICO = {
+  records: '<path d="M7 4h10v5a5 5 0 0 1-10 0zM7 5H4v2a3 3 0 0 0 3 3M17 5h3v2a3 3 0 0 1-3 3M12 14v4M8 21h8M9 18h6"/>',
   resultats: '<path d="M4 20V11M10 20V4M16 20v-6M21 20H3"/>',
   membres: '<path d="M4 4h5v5H4zM15 4h5v5h-5zM4 15h5v5H4zM15 15h2v2M20 14v3M15 20h2M20 20v0"/>',
   teams: '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0M16 4.8a3.5 3.5 0 0 1 0 6.4M18.5 14.5A6.5 6.5 0 0 1 21.5 20"/>',
@@ -429,16 +496,18 @@ const ICO = {
   base: '<ellipse cx="12" cy="5.5" rx="8" ry="3"/><path d="M4 5.5v13c0 1.7 3.6 3 8 3s8-1.3 8-3v-13M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/>',
   reglages: '<path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.7"/><circle cx="8" cy="17" r="2.7"/>'
 };
-const ptabs = () => [['resultats', 'Résultats'], ['membres', 'Membres'], ['teams', 'Teams'], ['tests', 'Tests'], ['base', 'Base anonyme'], ['reglages', 'Paramètres']].map(([k, l]) => `<button data-a="tab" data-v="${k}" aria-pressed="${P.tab === k}" title="${l}"><svg viewBox="0 0 24 24" aria-hidden="true">${ICO[k]}</svg><span>${l}</span></button>`).join('');
+const ptabs = () => [['resultats', 'Résultats'], ['records', 'Records'], ['membres', 'Membres'], ['teams', 'Teams'], ['tests', 'Tests'], ['base', 'Base anonyme'], ['reglages', 'Paramètres']].map(([k, l]) => `<button data-a="tab" data-v="${k}" aria-pressed="${P.tab === k}" title="${l}"><svg viewBox="0 0 24 24" aria-hidden="true">${ICO[k]}</svg><span>${l}</span></button>`).join('');
 const V = {
   individuel() {
     if (!me) return gate('mon espace', 'c');
-    return `<nav class="sub four" aria-label="Rubriques">${[['profil', 'Profil'], ['tests', 'Tests'], ['resultats', 'Résultats'], ['bilan', 'Bilan']].map(([k, l]) => `<button data-a="itab" data-v="${k}" aria-pressed="${itab === k}">${l}</button>`).join('')}</nav>${tests.length || itab === 'profil' ? IV[itab]() : '<section><p>Votre enseignant n\'a pas encore préparé les tests.</p></section>'}`;
+    return `<nav class="sub four n5" aria-label="Rubriques">${[['profil', 'Profil'], ['tests', 'Tests'], ['resultats', 'Résultats'], ['bilan', 'Bilan'], ['records', 'Records']].map(([k, l]) => `<button data-a="itab" data-v="${k}" aria-pressed="${itab === k}">${l}</button>`).join('')}</nav>${tests.length || itab === 'profil' ? IV[itab]() : '<section><p>Votre enseignant n\'a pas encore préparé les tests.</p></section>'}`;
   },
   team() {
     if (!team) return gate("l'espace Team", 't');
     const t = test(cur);
-    return `<section><h2>${esc(team.name)}</h2>
+    const nv = `<nav class="sub four n2" aria-label="Rubriques">${[['ateliers', 'Ateliers'], ['records', 'Records']].map(([k, l]) => `<button data-a="ttab" data-v="${k}" aria-pressed="${ttab === k}">${l}</button>`).join('')}</nav>`;
+    if (ttab === 'records') return nv + recView(tstats?.rec, tstats?.at);
+    return `${nv}<section><h2>${esc(team.name)}</h2>
 <div class="at">${tests.map(x => `<button data-a="cur" data-v="${esc(x.id)}" class="${x === t ? 'p' : ''}" aria-pressed="${x === t}">${esc(NAMES[x.id] || x.n)}</button>`).join('')}</div>
 ${t.id === 'nav' && !manual ? `${head(t)}<p>Qui court ?</p><div class="who">${mates.map(p => { const o = last(p, 'nav'); return `<button data-a="rgo" data-v="${esc(p.code)}"><b>N° ${esc(p.num)}</b><small>${o ? `${fmt(o.v, t)} ${esc(unit(t, o.v))}${live(o) ? `, ${dist(o.tries[1])}` : ''}` : 'à passer'}</small></button>`; }).join('')}</div>${msg()}<button data-a="man">Saisir à la main</button></section>` : MES[t.id] && !manual ? `${head(t)}<p>${MES[t.id].qui}</p><div class="who">${mates.map(p => { const a = essais(p, t), b = score(t, a), o = last(p, t.id), n = a.filter(x => x !== null).length; return `<button data-a="ego" data-v="${esc(p.code)}"><b>N° ${esc(p.num)}</b><small>${b !== null ? esc(mes(b, t)) : n ? (n < t.tr ? 'en cours' : MES[t.id].vide.toLowerCase()) : o ? `${esc(mes(o.v, t))} le ${new Date(o.at).toLocaleDateString('fr-FR')}` : 'à passer'}</small>${t.tr > 1 ? `<span class="pts" role="img" aria-label="${n} essai${n > 1 ? 's' : ''} sur ${t.tr}">${a.map(x => `<i class="${x === null ? '' : x === 'N' ? 'nul' : 'on'}"></i>`).join('')}</span>` : ''}</button>`; }).join('')}</div>${msg()}<button data-a="man">Saisir à la main</button></section>` : `<div class="cols"><div class="pan">${head(t)}${chrono(t)}${t.mode === 'loss' ? `<div class="bar"><label>Participant<select id="who" data-d="who">${opt([['', 'Choisir'], ...mates.map(p => [String(p.num), 'N° ' + p.num])], String(draft.who ?? ''))}</select></label><button class="p" data-a="tloss">Enregistrer pour ce participant</button></div>` : ''}</div>
 <div><div class="scroll"><table class="tries"><thead><tr><th>N°</th>${labels(t).map(l => `<th>${l}</th>`).join('')}<th>Retenu (${esc(t.u)})</th><th>Protocole respecté</th></tr></thead><tbody>${mates.map((p, i) => { const r = recent(p, t.id), o = last(p, t.id), a = draft['r' + p.code] || (r ? spread(t, r) : []); return `<tr><td><b>${esc(p.num)}</b></td>${labels(t).map((l, j) => `<td><input id="p-${i}-${j}" data-p="${i}" aria-label="${l}, n° ${esc(p.num)}" autocomplete="off" value="${esc(a[j] ?? '')}"></td>`).join('')}<td>${o ? `<b>${fmt(o.v, t)}</b>${r ? '' : `<br><small>le ${new Date(o.at).toLocaleDateString('fr-FR')}</small>`}` : '–'}</td><td><input type="checkbox" id="k-${i}" data-k="${i}" aria-label="Protocole respecté, n° ${esc(p.num)}" ${r?.ok ? 'checked' : ''} ${r ? '' : 'disabled'}></td></tr>`; }).join('')}</tbody></table></div>${msg()}</div></div></section>`}
@@ -456,6 +525,7 @@ const sure = (k, l, ask) => `<button class="x" data-a="${k[0]}" data-v="${esc(k[
 const collected = t => { const rows = baseRows().filter(r => r.t === t.id); return `<ul>${['F', 'H'].map(s => { const a = rows.filter(r => r.s === s).map(r => r.v).sort((p, q) => p - q), n = a.length;
   return `<li><b>${s === 'F' ? 'Femmes' : 'Hommes'}</b> : ${n} résultat${n > 1 ? 's' : ''} collecté${n > 1 ? 's' : ''}${n < MIN_REF ? `, repères affichés à partir de ${MIN_REF}` : `. Cinq parts égales : ${[.2, .4, .6, .8].map(k => fmt(quant(a, t.low ? 1 - k : k), t)).join(' ; ')} ${esc(t.u)}`}</li>`; }).join('')}</ul>`; };
 const PV = {
+  records: () => recView(recTop(recRows(true))),
   resultats() {
     const g = inGroup(), all = g.flatMap(p => tests.map(t => last(p, t.id)).filter(Boolean)), tot = g.length * tests.length;
     return `<section><h2>Résultats du groupe</h2><div class="kp"><div><div class="big">${g.length}</div>participants</div><div><div class="big">${tot ? Math.round(all.length / tot * 100) : 0} %</div>des tests passés</div><div><div class="big">${all.filter(r => !r.ok).length}</div>hors protocole</div></div>
@@ -464,17 +534,20 @@ const PV = {
   membres() {
     const bp = P.qr?.kind === 'bil' && P.people.find(p => p.code === P.qr.id);
     const g = inGroup(), q = P.qr?.kind === 'ind' && P.people.find(p => p.code === P.qr.id);
-    return `<section><h2>Membres et QR codes</h2><p>Chaque participant reçoit un numéro et un QR code secret. Renouveler le QR attribue le numéro à une nouvelle personne : l'ancien code cesse de fonctionner, et ses résultats restent dans la base anonyme si l'accord était donné.</p>${msg()}
-${bp ? `${sheet(bp, gname())}<p><button data-a="noqr">Fermer le bilan</button></p>` : ''}${q ? `<div class="ways">${card(gname(), 'Participant n° ' + q.num, 'ind', q.code, 1)}<div>${APP === 'demo' ? `<p>Dans cette démonstration, ouvrez directement son espace :</p><button class="p" data-a="as" data-v="${esc(q.code)}">Ouvrir l'appli de ce participant</button>` : `<p>À scanner avec l'appareil photo du téléphone. Ce code donne accès aux résultats : il doit rester personnel.</p>`}<p><button data-a="noqr">Fermer</button></p></div></div>` : ''}
-<table><thead><tr><th>N°</th><th>Tests</th><th>Accord</th><th>Accès</th></tr></thead><tbody>${g.map(p => `<tr><td><b>${esc(p.num)}</b></td><td>${tests.filter(t => last(p, t.id)).length} / ${tests.length}</td><td>${p.consent ? 'Oui' : 'Non'}</td><td><div class="row"><button data-a="bil" data-v="${esc(p.code)}">Bilan</button><button data-a="qr" data-v="${esc(p.code)}">QR</button>${sure(['renew', p.code], 'Nouveau QR', 'Confirmer')}${sure(['rm', p.code], 'Supprimer', 'Tout effacer ?')}</div></td></tr>`).join('')}</tbody></table>
-<div class="bar" style="margin-top:20px"><label>Nombre à ajouter<input id="n-add" inputmode="numeric" value="${esc(draft.n ?? '1')}" data-d="n"></label><button class="p" data-a="add" ${P.gid ? '' : 'disabled'}>Ajouter des participants</button>${embedded ? '' : '<button data-a="print">Imprimer les fiches QR</button><button data-a="pbils">Imprimer les bilans</button>'}</div>
-<div class="bar"><label>Nouveau groupe<input id="n-group" data-d="g" value="${esc(draft.g ?? '')}"></label><button data-a="newgroup">Créer le groupe</button></div></section>`;
+    return `<section><h2>Membres et QR codes</h2><p>Le code se crée avec le QR, dès que le genre est connu. Les noms sont rangés à part et n'entrent jamais dans la base anonyme.</p>${msg()}
+${bp ? `${sheet(bp, gname())}<p><button data-a="noqr">Fermer le bilan</button></p>` : ''}${q ? `<div class="ways">${card(nomDe(q) || q.ident || 'Participant n° ' + q.num, `${gname()}${nomDe(q) && q.ident ? ', ' + q.ident : ''}`, 'ind', q.code, 1)}<div>${APP === 'demo' ? `<p>Dans cette démonstration, ouvrez directement son espace :</p><button class="p" data-a="as" data-v="${esc(q.code)}">Ouvrir l'appli de ce participant</button>` : `<p>À scanner avec l'appareil photo du téléphone. Ce code donne accès aux résultats : il doit rester personnel.</p>`}<p><button data-a="noqr">Fermer</button></p></div></div>` : ''}
+<div class="scroll"><table class="mb"><thead><tr><th>N°</th><th>Code</th><th>Nom</th><th>Prénom</th><th>Genre</th><th>Tests</th><th>Accord données</th><th>Nom affiché</th><th>Accès</th></tr></thead><tbody>${g.map(p => { const c = esc(p.code), ch = (k, l) => `<input id="mb-${k}-${c}" data-id="${k}" data-code="${c}" aria-label="${l}, n° ${esc(p.num)}" maxlength="40" autocomplete="off" value="${esc(p.id?.[k] || '')}">`; return `<tr><td>${esc(p.num)}</td><td><b>${esc(p.ident || '')}</b>${p.ident ? '' : '<small>Choisir le genre</small>'}</td><td>${ch('nom', 'Nom')}</td><td>${ch('prenom', 'Prénom')}</td><td><select id="mb-sex-${c}" data-id="sex" data-code="${c}" aria-label="Genre, n° ${esc(p.num)}">${opt([['', '–'], ['F', 'F'], ['H', 'G']], p.sex)}</select></td><td>${tests.filter(t => last(p, t.id)).length} / ${tests.length}</td><td>${p.consent ? 'Oui' : 'Non'}</td><td>${p.id?.aff ? 'Oui' : 'Non'}</td><td><div class="row"><button data-a="qr" data-v="${c}">QR</button><button data-a="bil" data-v="${c}">Bilan</button>${sure(['renew', p.code], 'Nouveau QR', 'Confirmer')}${sure(['rm', p.code], 'Supprimer', 'Tout effacer ?')}</div></td></tr>`; }).join('')}</tbody></table></div>
+${P.gid ? `<div class="aj"><div class="pan"><h3>Ajouter un participant</h3><div class="f"><label>Nom<input id="aj-nom" data-d="an" maxlength="40" autocomplete="off" value="${esc(draft.an ?? '')}"></label><label>Prénom<input id="aj-pre" data-d="ap" maxlength="40" autocomplete="off" value="${esc(draft.ap ?? '')}"></label><label>Genre<select id="aj-sex" data-d="as">${opt([['', 'Choisir'], ['F', 'Fille'], ['H', 'Garçon']], draft.as || '')}</select></label></div><button class="p" data-a="add1">Ajouter et créer le QR</button></div>
+<div class="pan"><h3>Ajouter une liste</h3><label>Collez trois colonnes depuis Numbers : nom, prénom, genre (F ou G)<textarea id="aj-l" data-d="al">${esc(draft.al ?? '')}</textarea></label><button data-a="addl">Ajouter la liste</button></div></div>` : ''}
+<div class="row" style="margin:20px 0">${embedded ? '' : `<button data-a="print" ${g.length ? '' : 'disabled'}>Imprimer les fiches QR</button><button data-a="pbils" ${g.length ? '' : 'disabled'}>Imprimer les bilans</button>`}</div>
+<div class="bar"><label>Ajouter sans nom<input id="n-add" inputmode="numeric" value="${esc(draft.n ?? '1')}" data-d="n"></label><button data-a="add" ${P.gid ? '' : 'disabled'}>Ajouter</button></div>
+<div class="bar"><label>Nouveau groupe<input id="n-group" data-d="g" placeholder="Groupe 1" value="${esc(draft.g ?? '')}"></label><label>Année<input id="n-an" data-d="ga" inputmode="numeric" maxlength="4" value="${esc(draft.ga ?? annee(Date.now()))}"></label><button data-a="newgroup">Créer le groupe</button></div></section>`;
   },
   teams() {
     const L = P.teams.filter(t => t.group === P.gid), g = inGroup(), q = P.qr?.kind === 'team' && L.find(t => t.id === P.qr.id);
     return `<section><h2>Teams</h2><p>Le QR d'une Team s'ouvre sur la tablette de l'équipe et permet de saisir les résultats de tous ses membres.</p>${msg()}
 ${q ? `<div class="ways">${card(q.name, gname(), 'team', q.key, 1)}<div>${APP === 'demo' ? `<p>Dans cette démonstration, ouvrez directement son espace :</p><button class="p" data-a="asteam" data-v="${esc(q.key)}">Ouvrir l'appli de cette Team</button>` : '<p>Gardez ce QR pour la tablette de la Team.</p>'}<p><button data-a="noqr">Fermer</button></p></div></div>` : ''}
-${L.map(t => `<div class="pan" style="margin-bottom:14px"><h3>${esc(t.name)}</h3><div class="chk">${g.map(p => `<label><input type="checkbox" id="tm-${esc(t.id)}-${esc(p.num)}" data-team="${esc(t.id)}" data-code="${esc(p.code)}" ${t.members.includes(p.code) ? 'checked' : ''}>n° ${esc(p.num)}</label>`).join('')}</div><div class="row"><button data-a="tqr" data-v="${esc(t.id)}">QR de la Team</button>${sure(['trenew', t.id], 'Nouveau QR', 'Confirmer')}${sure(['trm', t.id], 'Supprimer', 'Confirmer la suppression')}</div></div>`).join('') || '<p>Aucune Team dans ce groupe.</p>'}
+${L.map(t => `<div class="pan" style="margin-bottom:14px"><h3>${esc(t.name)}</h3><div class="chk">${g.map(p => `<label><input type="checkbox" id="tm-${esc(t.id)}-${esc(p.num)}" data-team="${esc(t.id)}" data-code="${esc(p.code)}" ${t.members.includes(p.code) ? 'checked' : ''}>${esc(nomDe(p) || p.ident || 'n° ' + p.num)}</label>`).join('')}</div><div class="row"><button data-a="tqr" data-v="${esc(t.id)}">QR de la Team</button>${sure(['trenew', t.id], 'Nouveau QR', 'Confirmer')}${sure(['trm', t.id], 'Supprimer', 'Confirmer la suppression')}</div></div>`).join('') || '<p>Aucune Team dans ce groupe.</p>'}
 <div class="bar" style="margin-top:20px"><label>Nouvelle Team<input id="n-team" data-d="t" value="${esc(draft.t ?? '')}"></label><button class="p" data-a="newteam" ${P.gid ? '' : 'disabled'}>Créer la Team</button></div></section>`;
   },
   tests() {
@@ -528,8 +601,9 @@ const paper = (c, html) => { const e = $('.sheet'); e.className = 'sheet ' + c; 
 function step(k) { const a = faits(runN()); run.log.push(k); const b = faits(runN()); note = b > a ? `Palier ${b} validé !` : ''; navigator.vibrate?.(b > a ? [60, 60, 60] : 25); keepRun(); }
 const field = id => ($(id)?.value || '').trim();
 const confirmed = (k, v) => { if (draft.sure === k + ',' + v) { delete draft.sure; return true; } draft.sure = k + ',' + v; return false; };
-const newPerson = async n => { const c = code22(), g = P.groups.find(x => x.id === P.gid), d = { num: n, group: P.gid, pub: g.pub, age: AGES[1], sex: '', consent: false, active: true }; await db.set('profiles/' + c, d); P.people.push({ ...d, code: c, res: [] }); return c; };
-const wipe = async p => { for (const r of [...p.res]) await delResult(p, r); await db.del('profiles/' + p.code); P.people = P.people.filter(x => x !== p); };
+const newPerson = async (n, id = {}) => { const c = code22(), g = P.groups.find(x => x.id === P.gid), d = { num: n, group: P.gid, pub: g.pub, age: AGES[1], sex: id.sex || '', consent: false, active: true }, p = { ...d, code: c, res: [], id: null }; await db.set('profiles/' + c, d); P.people.push(p); if (id.nom || id.prenom) await idEcrit(p, { nom: id.nom || '', prenom: id.prenom || '' }); await donneCode(p); return c; };
+const suite = () => Math.max(0, ...inGroup().map(p => p.num)) + 1;
+const wipe = async p => { if (p.id) await db.del('names/' + p.code); for (const r of [...p.res]) await delResult(p, r); await db.del('profiles/' + p.code); P.people = P.people.filter(x => x !== p); };
 const swapTeams = async (a, b) => { for (const t of P.teams.filter(t => t.members.includes(a))) { t.members = b ? t.members.map(c => c === a ? b : c) : t.members.filter(c => c !== a); await db.patch('teams/' + t.id, { members: t.members }); await syncTeam(t); } };
 const go = (kind, c) => kind === 'c' ? loadMe(c) : loadTeam(c);
 const A = {
@@ -564,6 +638,7 @@ const A = {
   async rsave() { const p = runner(), t = test('nav'), m = runN() * TRAJET; await addResult(p, t, run.pal, run.ok, APP === 'team' || (APP === 'demo' && view() === 'team') ? 'team' : 'individuel', [run.pal, m, Math.round(runMs() / 1000), run.log.filter(x => !x).length]); note = `N° ${p.num} : ${run.pal} ${unit(t, run.pal)}, ${dist(m)}, enregistré.`; run = null; keepRun(); },
   rquit() { if ((run.t0 || run.log.length) && !confirmed('rquit', '1')) return; awake(false); run = null; clear(); keepRun(); runClock(); },
   cur(v) { manual = false; clear(); cur = v; if (innerWidth <= 760) setTimeout(() => $('#fiche')?.scrollIntoView({ block: 'start' })); },   // sur téléphone, la fiche est sous la liste
+  ttab(v) { clear(); ttab = v; scrollTo(0, 0); },
   itab(v) { note = ''; itab = v; scrollTo(0, 0); }, cmp(v) { cmp = v; }, tab(v) { clear(); P.tab = v; P.qr = null; }, ed(v) { note = ''; P.ed = v; }, noqr() { P.qr = null; },
   go() {
     note = ''; if (t0) { stop(); return; } t0 = performance.now(); const loss = test(cur).mode === 'loss';
@@ -587,10 +662,29 @@ const A = {
   async login() { note = 'Connexion…'; say(note); try { note = await db.login(field('#mail'), $('#pw').value) ? '' : 'Compte sans droit enseignant.'; } catch (e) { note = /auth\//.test(e.code) ? 'Adresse ou mot de passe incorrect, ou pas de réseau.' : errTxt(e); } if (db.teacher) await loadProf(); },
   async logout() { await db.logout(); P.people = []; P.old = []; },
   async refresh() { await loadTests(); await loadProf(); note = 'Données à jour.'; },
-  async newgroup() { const n = field('#n-group').slice(0, 40); if (!n) { note = 'Donnez un nom au groupe.'; return; } const id = code22(), g = { name: n, pub: code22(), at: Date.now() }; await db.set('groups/' + id, g); P.groups.push({ ...g, id }); P.gid = id; ls.set('cp-group', id); draft = {}; note = `Groupe « ${n} » créé.`; },
+  async newgroup() { const n = field('#n-group').slice(0, 40); if (!n) { note = 'Donnez un nom au groupe.'; return; } const an = num(field('#n-an')); if (!Number.isInteger(an) || an < 2000 || an > 2100) { note = "Entrez l'année sur quatre chiffres."; return; } const id = code22(), g = { name: n, pub: code22(), at: Date.now(), an }; await db.set('groups/' + id, g); P.groups.push({ ...g, id }); P.gid = id; ls.set('cp-group', id); draft = {}; note = `Groupe « ${n} » créé.`; },
+  async add1() {
+    const nom = field('#aj-nom').trim(), prenom = field('#aj-pre').trim(), sex = $('#aj-sex').value; if (!sex) { note = 'Choisissez le genre : il entre dans le code.'; return; }
+    const c = await newPerson(suite(), { nom, prenom, sex }), p = P.people.find(x => x.code === c); draft = {}; P.qr = { kind: 'ind', id: c }; note = `Ajout enregistré : ${[nomDe(p), p.ident].filter(Boolean).join(', ')}.`; scrollTo(0, 0);
+  },
+  async addl() {
+    const L = $('#aj-l').value.split(/\r?\n/).map(l => l.split(/[\t;,]/).map(x => x.replace(/^"|"$/g, '').replace(/\s+/g, ' ').trim().slice(0, 40))).filter(l => l.some(Boolean)), G = { f: 'F', fille: 'F', femme: 'F', g: 'H', garçon: 'H', garcon: 'H', h: 'H', homme: 'H', m: 'H' };
+    if (L.length && /^noms?$/i.test(L[0][0])) L.shift();
+    if (!L.length) { note = 'Collez au moins une ligne.'; return; } if (L.length > 80) { note = 'Collez 80 lignes au plus à la fois.'; return; }
+    const ko = L.findIndex(l => !l[0] || !G[(l[2] || '').toLowerCase()]); if (ko >= 0) { note = `Ligne ${ko + 1} à corriger : il faut nom, prénom et genre (F ou G). Rien n'a été ajouté.`; return; }
+    let k = suite(); for (const [nom, prenom, s] of L) await newPerson(k++, { nom, prenom, sex: G[s.toLowerCase()] });
+    draft = {}; note = `${L.length} participant${L.length > 1 ? 's ajoutés' : ' ajouté'}, codes et QR créés.`;
+  },
   async add() { const n = num(field('#n-add')); if (!Number.isInteger(n) || n < 1 || n > 60) { note = 'Entrez un nombre entre 1 et 60.'; return; } let k = Math.max(0, ...inGroup().map(p => p.num)); for (let i = 0; i < n; i++) await newPerson(++k); note = `${n} participant${n > 1 ? 's' : ''} ajouté${n > 1 ? 's' : ''}.`; },
   qr(v) { note = ''; P.qr = { kind: 'ind', id: v }; scrollTo(0, 0); }, tqr(v) { note = ''; P.qr = { kind: 'team', id: v }; scrollTo(0, 0); },
-  async renew(v) { if (!confirmed('renew', v)) return; const p = P.people.find(x => x.code === v); await db.patch('profiles/' + v, { active: false }); P.people = P.people.filter(x => x !== p); P.old.push(p); const c = await newPerson(p.num); P.people.sort((a, b) => a.num - b.num); await swapTeams(v, c); P.qr = { kind: 'ind', id: c }; note = `Nouveau QR pour le n° ${p.num}.`; },
+  async renew(v) {   // même personne, nouveau code secret : tout est recopié avant d'effacer l'ancien accès
+    if (!confirmed('renew', v)) return; const p = P.people.find(x => x.code === v), c = code22(), { num: n, group, pub, age, sex, consent, ident } = p;
+    const q = { num: n, group, pub, age, sex, consent, active: true, ...(ident ? { ident } : {}) }; await db.set('profiles/' + c, q);
+    for (const { id, path, ...d } of p.res) await db.set(`profiles/${c}/results/${id}`, d);
+    const nom = p.id && { nom: p.id.nom || '', prenom: p.id.prenom || '', aff: !!p.id.aff }; if (nom) await db.set('names/' + c, nom);
+    await swapTeams(v, c); P.people.push({ ...q, code: c, id: nom, res: p.res.map(({ path, ...r }) => r) }); await wipe(p); P.people.sort((x, y) => x.num - y.num);
+    P.qr = { kind: 'ind', id: c }; note = `Nouveau QR pour ${nomDe({ id: nom }) || ident || 'le n° ' + n} : l'ancien ne fonctionne plus, les résultats sont conservés.`;
+  },
   async rm(v) { if (!confirmed('rm', v)) return; const p = P.people.find(x => x.code === v); await swapTeams(v); await wipe(p); await publish(); P.qr = null; note = `Participant n° ${p.num} et ses résultats supprimés.`; },
   async newteam() { const n = field('#n-team').slice(0, 30); if (!n) { note = 'Donnez un nom à la Team.'; return; } const t = { name: n, group: P.gid, members: [], key: code22() }, id = code22(); await db.set('teams/' + id, t); await syncTeam(t); P.teams.push({ ...t, id }); draft = {}; note = `Team « ${n} » créée. Cochez ses membres.`; },
   async trenew(v) { if (!confirmed('trenew', v)) return; const t = P.teams.find(x => x.id === v), old = t.key; t.key = code22(); await syncTeam(t); await db.patch('teams/' + v, { key: t.key }); await db.del('teamAccess/' + old); P.qr = { kind: 'team', id: v }; note = "Nouveau QR créé. L'ancien ne fonctionne plus."; },
@@ -603,7 +697,7 @@ const A = {
   url() { const u = field('#url'); if (u && !/^https:\/\/\S+$/.test(u)) { note = "L'adresse doit commencer par https://"; return; } ls.set('cp-url', u && !/\/([^/]*\.html)?$/.test(u.replace(/^https:\/\/[^/]+$/, '$&/')) ? u + '/' : u.replace(/^https:\/\/[^/]+$/, '$&/')); note = 'Adresse enregistrée.'; },
   bil(v) { note = ''; P.qr = { kind: 'bil', id: v }; scrollTo(0, 0); },
   pbil() { paper('bils', sheet(me, stats?.name || '')); return true; }, pbils() { paper('bils', inGroup().filter(p => p.res.length).map(p => sheet(p, gname())).join('')); return true; },
-  print() { if (!base()) { note = "Renseignez d'abord l'adresse de l'appli dans Paramètres."; return; } paper('', inGroup().map(p => card(gname(), 'Participant n° ' + p.num, 'ind', p.code)).join('')); return true; },
+  print() { if (!base()) { note = "Renseignez d'abord l'adresse de l'appli dans Paramètres."; return; } paper('', inGroup().map(p => card(nomDe(p) || p.ident || 'Participant n° ' + p.num, `${gname()}, ${p.ident && nomDe(p) ? p.ident : 'n° ' + p.num}`, 'ind', p.code)).join('')); return true; },
   async reset(v) { if (!confirmed('reset', v)) return; db.reset(); clear(); await loadTests(); await loadProf(); note = 'Données de départ rétablies.'; },
   async as(c) { await loadMe(c); location.hash = 'individuel'; return true; }, async asteam(k) { await loadTeam(k); location.hash = 'team'; return true; },
   async install() { prompt0.prompt(); await prompt0.userChoice; prompt0 = null; }
@@ -615,7 +709,13 @@ document.addEventListener('input', e => { const x = e.target, d = x.dataset; if 
 document.addEventListener('change', e => {
   if (e.target.id === 'sonfile') { const f = e.target.files[0]; if (f) act(async () => { if (f.size !== MP3.size) { note = "Ce fichier n'est pas la bande-son sur laquelle la jauge est calée."; return; } mp3 = f; note = 'Bande-son prête.'; await idb(o => o.put(f, 'nav')).catch(() => { note = 'Bande-son prête pour cette fois : cet appareil ne peut pas la garder.'; }); }); return; }
   const x = e.target, d = x.dataset, later = f => setTimeout(() => act(f));
-  if (d.m) later(async () => { me[d.m] = x.type === 'checkbox' ? x.checked : x.value; await db.patch('profiles/' + me.code, { [d.m]: me[d.m] }); });
+  if (d.rf) later(() => { rf[d.rf] = x.value; });
+  else if (d.aff) later(async () => { await idEcrit(me, { aff: x.checked }); note = 'Choix enregistré : il s\'appliquera à la prochaine mise à jour des records.'; });
+  else if (d.id) later(async () => {   // Membres : prénom, nom, genre
+    const p = P.people.find(y => y.code === d.code), v = x.value.replace(/\s+/g, ' ').trim().slice(0, 40); note = '';
+    if (d.id === 'sex') { p.sex = v; await db.patch('profiles/' + p.code, { sex: v }); await donneCode(p); } else await idEcrit(p, { [d.id]: v });
+    await publish(); });
+  else if (d.m) later(async () => { me[d.m] = x.type === 'checkbox' ? x.checked : x.value; await db.patch('profiles/' + me.code, { [d.m]: me[d.m] }); });
   else if (d.lv) { const t = test(P.ed || cur), v = num(x.value), S = d.lv[0], i = +d.lv[1]; if (x.value.trim() && v === null) { say('Entrez un nombre.'); return; }
     const L = JSON.parse(JSON.stringify(t.lv || {})); L[S] ??= [{}, {}, {}, {}]; if (v === null) delete L[S][i].s; else L[S][i].s = v;
     const e = L[S].map(h => h.s).filter(h => h != null); if (e.some((h, k) => k && (t.low ? h >= e[k - 1] : h <= e[k - 1]))) { say(`Seuil non enregistré : les seuils doivent ${t.low ? 'diminuer' : 'augmenter'} du niveau 2 au niveau 5.`); return; }

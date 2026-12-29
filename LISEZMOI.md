@@ -31,4 +31,4 @@ Même principe que STAPS Polar : des pages sur GitHub Pages et une base Firebase
 
 ## Données
 
-Aucun nom n'est demandé. Un participant est un numéro dans un groupe, et son QR contient un code secret. Si vous tenez à part une liste qui relie noms et numéros, les données ne sont plus anonymes mais pseudonymes : gardez cette liste hors de l'appli.
+L'enseignant peut saisir les noms et prénoms dans Membres. Ils sont rangés à part (collection « names »), lisibles par lui et par le participant concerné, et n'entrent jamais dans la base anonyme ni dans l'export. Un nom ne s'affiche dans les records des autres applis que si le participant l'accepte dans Profil. Dès que des noms sont saisis, les données du groupe ne sont plus anonymes mais nominatives : informez les participants et supprimez-les quand elles ne servent plus. Le code lisible (G2F2025E1) identifie un participant sans donner accès à ses données ; seul le QR, secret, ouvre son appli.

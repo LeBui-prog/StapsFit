@@ -49,7 +49,7 @@ service cloud.firestore {
     }
     // Résultats importés, sans nom ni code : enseignant uniquement
     match /archives/{id} { allow read, write: if isTeacher(); }
-    // Un profil = un groupe et un numéro ; son identifiant est le code secret du QR. Aucun nom.
+    // Un profil = un groupe et un numéro ; son identifiant est le code secret du QR. Aucun nom ici.
     match /profiles/{code} {
       allow get: if isTeacher() || resource.data.active == true;
       allow list, create, delete: if isTeacher();
@@ -66,6 +66,15 @@ service cloud.firestore {
         allow update: if isTeacher();
         allow delete: if isTeacher() || isActive(code);
       }
+    }
+    // Nom et prénom, à part des profils et des résultats : écrits par l'enseignant.
+    // Avec son QR, le participant lit son propre nom et choisit seulement s'il s'affiche dans les records.
+    match /names/{code} {
+      allow get: if isTeacher() || isActive(code);
+      allow list, delete: if isTeacher();
+      allow create: if isTeacher() || (isActive(code) && request.resource.data.keys().hasOnly(['aff']) && request.resource.data.aff is bool);
+      allow update: if isTeacher() || (isActive(code)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['aff']) && request.resource.data.aff is bool);
     }
     match /{path=**}/results/{rid} { allow read: if isTeacher(); }
   }
