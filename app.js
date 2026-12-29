@@ -127,6 +127,16 @@ async function donneCode(p) {
   g.der = { ...g.der, [pre]: n }; p.ident = pre + n; await db.patch('groups/' + g.id, { der: g.der }); await db.patch('profiles/' + p.code, { ident: p.ident });
 }
 
+// ---- groupes importés avec leurs résultats (Membres) ----
+// Leurs résultats (r.imp) peuvent déjà figurer dans un fichier anonyme importé. sansDouble retire de ces fichiers autant de lignes identiques
+// (test, genre, valeur) que la liste L en compte : chaque performance n'apparaît qu'une fois, et elle revient si le groupe est retiré.
+const cleArch = (t, s, v) => [t, s, +v].join('|');
+const importes = f => [...P.people, ...P.old].filter(f).flatMap(p => p.res.filter(r => r.imp).map(r => cleArch(r.test, p.sex, r.v)));
+function sansDouble(L) {
+  const n = {}; for (const k of L) n[k] = (n[k] || 0) + 1;
+  return P.archives.map(a => ({ ...a, rows: a.rows.filter(x => { const [t, s, , v] = x.split('|'), k = cleArch(t, s, v); return !(n[k] && n[k]--); }) }));
+}
+
 // ---- records ----
 // Une ligne par participant, test et année. Pour les applis Individuel et Team : le nom si le participant l'a accepté, sinon « Anonyme »
 // s'il a accepté le partage de ses résultats ; les autres ne sont pas publiés. L'enseignant voit le numéro.
@@ -138,7 +148,7 @@ function recRows(prof) {
     for (const r of p.res) { const t = tests.find(x => x.id === r.test), y = g ? anGr(g) : annee(r.at), i = r.test + y; if (t && r.ok && (prof || !wait.has(r)) && (!top[i] || mieux(t, r.v, top[i].v))) top[i] = { t: r.test, s: p.sex, g: g?.name || 'Ancien groupe', y: String(y), v: r.v, at: r.at, n: nom || (prof ? p.ident || `N° ${p.num}` : 'Anonyme'), k, ...(wait.has(r) ? { w: 1 } : {}) }; }
     out.push(...Object.values(top));
   }
-  for (const a of P.archives) for (const x of a.rows) { const [t, s, , v] = x.split('|'); k++; if (s) out.push({ t, s, g: 'Base importée', y: (a.name.match(/20\d\d/) || [String(new Date(a.at).getFullYear())])[0], v: +v, at: 0, n: 'Anonyme', k }); }
+  for (const a of sansDouble(importes(p => prof || p.consent || (p.id?.aff && nomDe(p))))) for (const x of a.rows) { const [t, s, , v] = x.split('|'); k++; if (s) out.push({ t, s, g: 'Base importée', y: (a.name.match(/20\d\d/) || [String(new Date(a.at).getFullYear())])[0], v: +v, at: 0, n: 'Anonyme', k }); }
   return out;
 }
 const recTri = (t, a) => a.sort((x, y) => x.v === y.v ? x.at - y.at : mieux(t, x.v, y.v) ? -1 : 1);
@@ -186,9 +196,9 @@ const alerteView = () => { const { p, t, v, n, old, egal } = alerte; return `<di
 <button class="p go" data-a="alok">Oui, protocole respecté</button><button data-a="alko">Non, ${ess && !['equi'].includes(MES[ess.id].vue) ? 'compter cet essai comme nul' : 'classer hors protocole'}</button></div>`; };
 // Prof : résultats du podium actuel qui y ont pris la place d'un autre et que l'enseignant n'a pas encore validés (val). Compléter un podium vide n'est pas battre un record.
 function attente() {
-  const out = [], gens = [...P.people, ...P.old].map((p, i) => ({ p, k: i + 1 }));
+  const out = [], arch = sansDouble(importes(() => true)), gens = [...P.people, ...P.old].map((p, i) => ({ p, k: i + 1 }));
   for (const t of tests) for (const s of ['F', 'H']) {
-    const L = [...P.archives.flatMap((a, i) => a.rows.map(x => x.split('|')).filter(x => x[0] === t.id && x[1] === s).map((x, j) => ({ v: +x[3], at: 0, fix: 1, k: `a${i}-${j}` }))),
+    const L = [...arch.flatMap((a, i) => a.rows.map(x => x.split('|')).filter(x => x[0] === t.id && x[1] === s).map((x, j) => ({ v: +x[3], at: 0, fix: 1, k: `a${i}-${j}` }))),
       ...gens.filter(({ p }) => p.sex === s).flatMap(({ p, k }) => p.res.filter(r => r.test === t.id && r.ok).map(r => ({ v: r.v, at: r.at, fix: r.val, k, p, r })))].sort((a, b) => a.at - b.at);
     const top = trois(t, L), der = top.at(-1);
     for (const x of L) {
@@ -220,10 +230,10 @@ function profAlerte() {   // bandeau hors de la page, pour ne pas interrompre un
 function attenteView() {
   const L = attente(); if (!L.length && !P.refus) return '<section class="av"><h2>En attente de validation</h2><p>Aucun record en attente.</p></section>';
   return `<section class="av"><h2>En attente de validation${L.length ? ` (${L.length})` : ''}</h2>${L.length ? "<p>Validez-les quand vous voulez : la liste est conservée. D'ici là, ces records n'apparaissent pas dans les applis utilisateur et Team.</p>" : ''}${P.refus ? `<p class="row"><span>Record de ${esc(qui(P.refus.p))} refusé : résultat classé hors protocole.</span><button data-a="arev">Annuler ce refus</button></p>` : ''}
-${L.map(x => `<article>${medal(x.n)}<div><b>${esc(qui(x.p))}</b><small>${esc([nomDe(x.p) && x.p.ident, P.groups.find(g => g.id === x.p.group)?.name, new Date(x.at).toLocaleString('fr-FR', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' }), x.r.by === 'team' ? 'saisi en Team' : 'saisi en solo'].filter(Boolean).join(', '))}</small></div><div><b>${esc(x.t.n)}, ${x.s === 'F' ? 'femmes' : 'hommes'}</b><small>${titre(x)}${x.egal ? '' : `, ancien : ${esc(mes(x.old.v, x.t))}`}</small></div><strong>${esc(mes(x.v, x.t))}</strong><div class="row ac"><button class="p" data-a="aval" data-v="${esc(cle(x))}">Valider</button><button data-a="aref" data-v="${esc(cle(x))}">Refuser</button></div></article>`).join('')}</section>`;
+${L.map(x => `<article>${medal(x.n)}<div><b>${esc(qui(x.p))}</b><small>${esc([nomDe(x.p) && x.p.ident, P.groups.find(g => g.id === x.p.group)?.name, x.r.imp ? `importé, ${x.r.an}` : new Date(x.at).toLocaleString('fr-FR', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' }), x.r.imp ? '' : x.r.by === 'team' ? 'saisi en Team' : 'saisi en solo'].filter(Boolean).join(', '))}</small></div><div><b>${esc(x.t.n)}, ${x.s === 'F' ? 'femmes' : 'hommes'}</b><small>${titre(x)}${x.egal ? '' : `, ancien : ${esc(mes(x.old.v, x.t))}`}</small></div><strong>${esc(mes(x.v, x.t))}</strong><div class="row ac"><button class="p" data-a="aval" data-v="${esc(cle(x))}">Valider</button><button data-a="aref" data-v="${esc(cle(x))}">Refuser</button></div></article>`).join('')}</section>`;
 }
 // Base anonyme : résultats importés et résultats des participants ayant donné leur accord, sous la forme { t: test, s: sexe, a: âge, v: valeur }
-const baseRows = () => [...P.archives.flatMap(a => a.rows.map(x => { const [t, s, g, v] = x.split('|'); return { t, s, a: g, v: +v }; })),
+const baseRows = () => [...sansDouble(importes(p => p.consent)).flatMap(a => a.rows.map(x => { const [t, s, g, v] = x.split('|'); return { t, s, a: g, v: +v }; })),
   ...[...P.people, ...P.old].filter(p => p.consent).flatMap(p => tests.map(t => last(p, t.id)).filter(r => r?.ok).map(r => ({ t: r.test, s: p.sex, a: p.age, v: r.v })))];
 const quant = (a, p) => { const i = (a.length - 1) * p, j = Math.floor(i); return +(a[j] + (a[Math.min(j + 1, a.length - 1)] - a[j]) * (i - j)).toFixed(2); };
 // Repères publiés pour les bilans : des centiles par test et par sexe, jamais de valeurs individuelles
@@ -496,7 +506,7 @@ function level(t, sex, v, k = 'lv') {
 // Profil, règle du fichier Recherche L3 : au moins 3 niveaux 4 ou 5, sinon au moins 3 niveaux 1 ou 2, sinon intermédiaire.
 const PROFILS = ['Majorité de 1 et de 2', 'Majorité de 3 et de 4', 'Majorité de 4 et de 5'];
 const profil = L => L.filter(x => x > 3).length >= 3 ? 2 : L.filter(x => x < 3).length >= 3 ? 0 : 1;
-const logo = '<img src="icons/individuel-512.png" alt="STAPS Fit" width="100" height="100">';
+const logo = '<img src="icons/bilan-512.png" alt="STAPS Fit" width="100" height="100">';
 // Source des seuils. Navette, saut, handgrip : Ortega, doi 10.1136/bjsports-2022-106176, 18 ans, centiles 20, 40, 60, 80 (navette arrondie au palier). Souplesse : Tomkinson, 17 ans, moins 15 cm.
 // Sprint 30 m et flamant : sources retrouvées par correspondance des valeurs (Davis p. 125, tableau 4.6 ; Tomkinson, doi 10.1136/bjsports-2017-098253, tableau 1, 17 ans)
 const ORTEGA = "Ortega et al. (2023), FitBack, reprise par l'ONAPS", TOMK = 'Tomkinson et al. (2018), Eurofit';
@@ -550,7 +560,7 @@ ${me.sex ? '' : '<p>Sans le sexe, le bilan ne peut pas donner vos niveaux.</p>'}
   },
   // Récapitulatif des performances, sans interprétation : celle-ci est dans le bilan
   resultats() {
-    const jour = r => new Date(r.at).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' }), n = tests.filter(t => last(me, t.id)).length;
+    const jour = r => r.imp ? String(r.an) : new Date(r.at).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' }), n = tests.filter(t => last(me, t.id)).length;
     const val = (r, t) => `<b>${fmt(r.v, t)}</b> ${esc(unit(t, r.v))}`;
     const ess = (r, t) => {
       if (live(r)) return `<p class="pe1">${dist(r.tries[1])} parcourus en ${mmss(r.tries[2] * 1000)}</p>`;
@@ -604,6 +614,12 @@ const sure = (k, l, ask) => `<button class="x" data-a="${k[0]}" data-v="${esc(k[
 const collected = t => { const rows = baseRows().filter(r => r.t === t.id); return `<ul>${['F', 'H'].map(s => { const a = rows.filter(r => r.s === s).map(r => r.v).sort((p, q) => p - q), n = a.length;
   return `<li><b>${s === 'F' ? 'Femmes' : 'Hommes'}</b> : ${n} résultat${n > 1 ? 's' : ''} collecté${n > 1 ? 's' : ''}${n < MIN_REF ? `, repères affichés à partir de ${MIN_REF}` : `. Cinq parts égales : ${[.2, .4, .6, .8].map(k => fmt(quant(a, t.low ? 1 - k : k), t)).join(' ; ')} ${esc(t.u)}`}</li>`; }).join('')}</ul>`; };
 const champ = (t, k, l, aide) => `<label class="ch"><b>${l}</b>${aide ? `<small>${aide}</small>` : ''}<textarea id="t-${k}" data-t="${k}">${esc(t[k])}</textarea></label>`;
+const impView = () => {
+  const I = P.imp, S = [...new Set(P.groups.map(g => g.imp).filter(Boolean))], pl = (n, m) => `${n} ${m}${n > 1 ? 's' : ''}`;
+  return `<div class="pan" style="margin-top:24px"><h3>Importer des groupes avec leurs résultats</h3>${I ? `<p>${I.gr.map(g => `<b>${esc(g.name)}</b>, ${g.an} : ${pl(g.L.length, 'participant')}`).join('<br>')}</p><p>${pl(I.nr, 'résultat')}${I.doute ? `, dont ${I.doute} à vérifier` : ''}.</p><label class="c"><input type="checkbox" id="imp-ok"><span>J'ai l'accord de ces participants pour utiliser leurs résultats et afficher leur nom dans les records.</span></label><div class="row"><button class="p" data-a="imoui">Importer</button><button data-a="imnon">Annuler</button></div>`
+    : `<p>Fichier CSV, une ligne par participant : annee, groupe, nom, prenom, genre, puis une colonne par test. Les résultats déjà présents dans la base anonyme ne sont pas comptés deux fois.</p><label>Choisir le fichier<input type="file" id="impfile" accept=".csv,text/csv"></label>`}
+${S.map(v => { const G = P.groups.filter(g => g.imp === v), n = P.people.filter(p => G.some(g => g.id === p.group)).length; return `<div class="row" style="margin-top:14px"><span>${G.map(g => `<b>${esc(g.name)}</b> ${anGr(g)}`).join(', ')} : ${pl(n, 'participant')}</span>${sure(['rmimp', v], 'Retirer cet import', 'Confirmer : effacer ces participants et tous leurs résultats')}</div>`; }).join('')}</div>`;
+};
 const PV = {
   records: () => attenteView() + recView(recTop(recRows(true))),
   resultats() {
@@ -621,7 +637,7 @@ ${P.gid ? `<div class="aj"><div class="pan"><h3>Ajouter un participant</h3><div 
 <div class="pan"><h3>Ajouter une liste</h3><label>Collez trois colonnes depuis Numbers : nom, prénom, genre (F ou G)<textarea id="aj-l" data-d="al">${esc(draft.al ?? '')}</textarea></label><button data-a="addl">Ajouter la liste</button></div></div>` : ''}
 <div class="row" style="margin:20px 0">${embedded ? '' : `<button data-a="print" ${g.length ? '' : 'disabled'}>Imprimer les fiches QR</button><button data-a="pbils" ${g.length ? '' : 'disabled'}>Imprimer les bilans</button>`}</div>
 <div class="bar"><label>Ajouter sans nom<input id="n-add" inputmode="numeric" value="${esc(draft.n ?? '1')}" data-d="n"></label><button data-a="add" ${P.gid ? '' : 'disabled'}>Ajouter</button></div>
-<div class="bar"><label>Nouveau groupe<input id="n-group" data-d="g" placeholder="Groupe 1" value="${esc(draft.g ?? '')}"></label><label>Année<input id="n-an" data-d="ga" inputmode="numeric" maxlength="4" value="${esc(draft.ga ?? annee(Date.now()))}"></label><button data-a="newgroup">Créer le groupe</button></div></section>`;
+<div class="bar"><label>Nouveau groupe<input id="n-group" data-d="g" placeholder="Groupe 1" value="${esc(draft.g ?? '')}"></label><label>Année<input id="n-an" data-d="ga" inputmode="numeric" maxlength="4" value="${esc(draft.ga ?? annee(Date.now()))}"></label><button data-a="newgroup">Créer le groupe</button></div>${impView()}</section>`;
   },
   teams() {
     const L = P.teams.filter(t => t.group === P.gid), g = inGroup(), q = P.qr?.kind === 'team' && L.find(t => t.id === P.qr.id);
@@ -684,6 +700,45 @@ const field = id => ($(id)?.value || '').trim();
 const confirmed = (k, v) => { if (draft.sure === k + ',' + v) { delete draft.sure; return true; } draft.sure = k + ',' + v; return false; };
 const newPerson = async (n, id = {}) => { const c = code22(), g = P.groups.find(x => x.id === P.gid), d = { num: n, group: P.gid, pub: g.pub, age: AGES[1], sex: id.sex || '', consent: false, active: true }, p = { ...d, code: c, res: [], id: null }; await db.set('profiles/' + c, d); P.people.push(p); if (id.nom || id.prenom) await idEcrit(p, { nom: id.nom || '', prenom: id.prenom || '' }); await donneCode(p); return c; };
 const suite = () => Math.max(0, ...inGroup().map(p => p.num)) + 1;
+// Fichier CSV : une ligne par participant. Colonnes annee, groupe, nom, prenom, genre, puis une colonne par test ; « ? » après une valeur = à vérifier.
+const cellules = (l, sep) => { const o = []; let c = '', q = false; for (let i = 0; i < l.length; i++) { const x = l[i]; if (q) { if (x !== '"') c += x; else if (l[i + 1] === '"') { c += x; i++; } else q = false; } else if (x === '"') q = true; else if (x === sep) { o.push(c); c = ''; } else c += x; } return [...o, c].map(x => x.replace(/\s+/g, ' ').trim()); };
+const simple = s => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+async function lireGroupes(file) {
+  P.imp = null; const L = (await file.text()).replace(/^\uFEFF/, '').split(/\r?\n/).filter(l => l.replace(/[;,\s]/g, '')), sep = ['\t', ';', ','].find(x => (L[0] || '').includes(x)) || ';';
+  const H = cellules(L[0] || '', sep).map(simple), col = k => H.indexOf(k), ID = ['annee', 'groupe', 'nom', 'prenom', 'genre'], manque = ID.filter(k => col(k) < 0);
+  if (manque.length) { note = `Fichier refusé : il manque la colonne ${manque.join(', ')}.`; return; }
+  const T = H.map(h => ID.includes(h) ? null : tests.find(t => [t.n, NAMES[t.id] || t.n].some(n => simple(n) === h))), ko = H.filter((h, i) => h && !ID.includes(h) && !T[i]);
+  if (ko.length) { note = `Fichier refusé : colonne inconnue « ${ko[0]} ». Les colonnes de résultats portent le nom des tests.`; return; }
+  const gr = {}, G = { f: 'F', fille: 'F', femme: 'F', g: 'H', garcon: 'H', h: 'H', homme: 'H', m: 'H' }; let n = 0, nr = 0, doute = 0;
+  for (const [i, l] of L.slice(1).entries()) {
+    const c = cellules(l, sep), an = num(c[col('annee')] || ''), g = (c[col('groupe')] || '').slice(0, 40), sex = G[simple(c[col('genre')] || '')], nom = (c[col('nom')] || '').slice(0, 40), prenom = (c[col('prenom')] || '').slice(0, 40);
+    if (!Number.isInteger(an) || an < 2000 || an > 2100 || !g || !sex || !(nom || prenom)) { note = `Ligne ${i + 2} à corriger : il faut l'année, le groupe, le nom et le genre (F ou G). Rien n'a été importé.`; return; }
+    const res = []; for (const [j, t] of T.entries()) { const x = t && c[j]; if (!x) continue; const d = x.endsWith('?'), v = num(x.replace(/\s*\?$/, '')); if (v === null) { note = `Ligne ${i + 2} à corriger : « ${x.slice(0, 20)} » n'est pas un nombre (${t.n}). Rien n'a été importé.`; return; } res.push({ t: t.id, v, d }); nr++; if (d) doute++; }
+    (gr[an + '|' + g] ??= { an, name: g, L: [] }).L.push({ nom, prenom, sex, res }); n++;
+  }
+  if (!n) { note = 'Aucun participant dans ce fichier.'; return; } if (n > 400) { note = 'Ce fichier dépasse 400 participants : coupez-le en deux.'; return; }
+  const deja = Object.values(gr).find(g => P.groups.some(x => x.imp && simple(x.name) === simple(g.name) && anGr(x) === g.an)); if (deja) { note = `Le groupe « ${deja.name} » ${deja.an} a déjà été importé. Rien n'a été ajouté.`; return; }
+  P.imp = { gr: Object.values(gr), n, nr, doute }; note = '';
+}
+async function importeGroupes() {
+  const { gr, n, nr, doute } = P.imp, ok = !!$('#imp-ok')?.checked, imp = code22(); let k = 0;
+  suivi?.(); suivi = null;   // pas de suivi en direct pendant l'écriture
+  try {
+    for (const { an, name, L } of gr) {
+      const id = code22(), g = { name, pub: code22(), at: Date.now() + k, an, imp, der: {} }; P.groups.push({ ...g, id }); g.der = P.groups.at(-1).der;
+      for (const [i, x] of L.entries()) {
+        const pre = `G${numGr(P.groups.at(-1))}${x.sex === 'F' ? 'F' : 'G'}${an}E`, pris = [...P.people, ...P.old].map(p => p.ident); do g.der[pre] = (g.der[pre] || 0) + 1; while (pris.includes(pre + g.der[pre]));
+        const c = code22(), d = { num: i + 1, group: id, pub: g.pub, age: AGES[1], sex: x.sex, consent: ok, active: true, ident: pre + g.der[pre] }, p = { ...d, code: c, res: [], id: { nom: x.nom, prenom: x.prenom, aff: ok } };
+        await db.set('profiles/' + c, d); await db.set('names/' + c, { ...p.id }); P.people.push(p);
+        // Date réelle inconnue : seule l'année est affichée. val = déjà vérifié ; sans val, le résultat passe par la liste d'attente des records.
+        for (const r of x.res) { const at = Date.UTC(an, 8, 1) + ++k + (r.d ? 1e6 : 0), y = { test: r.t, v: r.v, ok: true, at, by: 'team', imp: 1, an, ...(r.d ? {} : { val: 1 }) }; await db.set(`profiles/${c}/results/${r.t}-${at}`, y); p.res.push({ ...y, id: `${r.t}-${at}` }); }
+      }
+      await db.set('groups/' + id, g);
+    }
+    P.gid = P.groups.at(-gr.length).id; ls.set('cp-group', P.gid); P.imp = null; await publish(); await publishRef(); await db.flush();
+  } finally { suivre(); }
+  note = `Import terminé : ${gr.length} groupe${gr.length > 1 ? 's' : ''}, ${n} participants, ${nr} résultats.${doute ? ` ${doute} à vérifier dans Records s'il bat un record.` : ''}`;
+}
 const wipe = async p => { if (p.id) await db.del('names/' + p.code); for (const r of [...p.res]) await delResult(p, r); await db.del('profiles/' + p.code); P.people = P.people.filter(x => x !== p); };
 const swapTeams = async (a, b) => { for (const t of P.teams.filter(t => t.members.includes(a))) { t.members = b ? t.members.map(c => c === a ? b : c) : t.members.filter(c => c !== a); await db.patch('teams/' + t.id, { members: t.members }); await syncTeam(t); } };
 const go = (kind, c) => kind === 'c' ? loadMe(c) : loadTeam(c);
@@ -779,6 +834,17 @@ const A = {
     await swapTeams(v, c); P.people.push({ ...q, code: c, id: nom, res: p.res.map(({ path, ...r }) => r) }); await wipe(p); P.people.sort((x, y) => x.num - y.num);
     P.qr = { kind: 'ind', id: c }; note = `Nouveau QR pour ${nomDe({ id: nom }) || ident || 'le n° ' + n} : l'ancien ne fonctionne plus, les résultats sont conservés.`;
   },
+  imnon() { P.imp = null; note = ''; }, async imoui() { say('Import en cours, gardez cette page ouverte…'); await new Promise(f => setTimeout(f, 50)); await importeGroupes(); },
+  async rmimp(v) {   // retire tous les groupes d'un même import
+    if (!confirmed('rmimp', v)) return; say('Retrait en cours, gardez cette page ouverte…'); suivi?.(); suivi = null; const G = P.groups.filter(g => g.imp === v), ids = G.map(g => g.id);
+    try {
+      for (const t of P.teams.filter(t => ids.includes(t.group))) { await db.del('teamAccess/' + t.key); await db.del('teams/' + t.id); } P.teams = P.teams.filter(t => !ids.includes(t.group));
+      for (const p of [...P.people, ...P.old].filter(p => ids.includes(p.group))) await wipe(p); P.old = P.old.filter(p => !ids.includes(p.group));
+      for (const g of G) { await db.del('stats/' + g.pub); await db.del('groups/' + g.id); } P.groups = P.groups.filter(g => g.imp !== v);
+      P.gid = P.groups[0]?.id || ''; ls.set('cp-group', P.gid); P.qr = null; await publish(); await publishRef(); await db.flush();
+    } finally { suivre(); }
+    note = `${G.length} groupe${G.length > 1 ? 's' : ''} retiré${G.length > 1 ? 's' : ''}. La base anonyme n'a pas changé.`;
+  },
   async rm(v) { if (!confirmed('rm', v)) return; const p = P.people.find(x => x.code === v); await swapTeams(v); await wipe(p); await publish(); P.qr = null; note = `Participant n° ${p.num} et ses résultats supprimés.`; },
   async newteam() { const n = field('#n-team').slice(0, 30); if (!n) { note = 'Donnez un nom à la Team.'; return; } const t = { name: n, group: P.gid, members: [], key: code22() }, id = code22(); await db.set('teams/' + id, t); await syncTeam(t); P.teams.push({ ...t, id }); draft = {}; note = `Team « ${n} » créée. Cochez ses membres.`; },
   async trenew(v) { if (!confirmed('trenew', v)) return; const t = P.teams.find(x => x.id === v), old = t.key; t.key = code22(); await syncTeam(t); await db.patch('teams/' + v, { key: t.key }); await db.del('teamAccess/' + old); P.qr = { kind: 'team', id: v }; note = "Nouveau QR créé. L'ancien ne fonctionne plus."; },
@@ -801,6 +867,7 @@ document.addEventListener('click', e => { const b = e.target.closest('[data-a]')
 document.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.id === 'ev') { e.target.blur(); return; } if (e.key === 'Enter' && e.target.closest('.gate')) $('.gate button').click(); });
 document.addEventListener('input', e => { const x = e.target, d = x.dataset; if (x.id === 'ev') { const v = num(x.value); ess.v = v !== null && v >= MES[ess.id].bas && v <= MES[ess.id].lim ? +v.toFixed(2) : null; essShow('in'); return; } if (d.try) draft[d.try] = x.value; else if (x.id === 'resp') draft.ok = x.checked; else if (x.id === 'rok') { run.ok = x.checked; keepRun(); } else if (d.d) draft[d.d] = x.value; });
 document.addEventListener('change', e => {
+  if (e.target.id === 'impfile') { const f = e.target.files[0]; if (f) act(() => lireGroupes(f)); return; }
   if (e.target.id === 'sonfile') { const f = e.target.files[0]; if (f) act(async () => { if (f.size !== MP3.size) { note = "Ce fichier n'est pas la bande-son sur laquelle la jauge est calée."; return; } mp3 = f; note = 'Bande-son prête.'; await idb(o => o.put(f, 'nav')).catch(() => { note = 'Bande-son prête pour cette fois : cet appareil ne peut pas la garder.'; }); }); return; }
   const x = e.target, d = x.dataset, later = f => setTimeout(() => act(f));
   if (d.rf) later(() => { rf[d.rf] = x.value; });

@@ -38,3 +38,7 @@ L'enseignant peut saisir les noms et prénoms dans Membres. Ils sont rangés à 
 Le bilan propose deux populations. « Population générale » : Ortega et al. (2023), FitBack, 18 ans, reprise par l'ONAPS (navette, saut, handgrip) ; Tomkinson et al. (2018), Eurofit, 17 ans (souplesse, reprise par l'ONAPS, et flamant) ; Davis et al. (2000) (sprint 30 m). Sources retrouvées par correspondance des valeurs. « Population STAPS » : Grille d'interprétation des résultats Staps de Reims, barème provisoire calculé sur la base L3 2025 en cinq parts à peu près égales (fichier `reference.js`), modifiable dans Prof > Tests.
 
 Un résultat qui prend la place d'un autre sur le podium attend la validation de l'enseignant dans Prof > Records avant d'apparaître dans les autres applis.
+
+## Importer des groupes avec leurs résultats
+
+Prof > Membres > « Importer des groupes avec leurs résultats » : fichier CSV, une ligne par participant, avec les colonnes `annee`, `groupe`, `nom`, `prenom`, `genre` (F ou G), puis une colonne par test, au nom exact du test. Un « ? » après une valeur la met à vérifier. « Retirer cet import » efface ces groupes et leurs résultats sans toucher à la base anonyme. Ce fichier contient des noms : ne jamais le déposer sur GitHub.

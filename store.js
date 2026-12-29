@@ -25,6 +25,7 @@ window.CPStore = (() => {
       async set(p, d) { m[p] = copy(d); save(); },
       async patch(p, d) { m[p] = { ...m[p], ...copy(d) }; save(); },
       async del(p) { delete m[p]; save(); },
+      async flush() {},
       reset() { m = seed(); if (upgrade) upgrade(m); save(); }
     };
   }
@@ -45,6 +46,8 @@ window.CPStore = (() => {
       async set(p, d) { send(db.doc(p).set(d)); },
       async patch(p, d) { send(db.doc(p).update(d)); },
       async del(p) { send(db.doc(p).delete()); },
+      // Attend l'envoi des écritures en attente, une minute au plus (hors ligne, elles partent au retour du réseau)
+      async flush() { await Promise.race([db.waitForPendingWrites(), new Promise(f => setTimeout(f, 6e4))]); },
       async login(mail, pw) { await firebase.auth().signInWithEmailAndPassword(mail, pw); return s.check(); },
       async logout() { await firebase.auth().signOut(); s.teacher = false; },
       async check() {

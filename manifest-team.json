@@ -7,7 +7,7 @@
  "scope": "team.html",
  "display": "standalone",
  "background_color": "#ffffff",
- "theme_color": "#e11d48",
+ "theme_color": "#0b4fb3",
  "icons": [
   {
    "src": "icons/team-192.png",

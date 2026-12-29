@@ -5,8 +5,9 @@ body{margin:0;background:var(--bg);color:var(--ink);font:15.5px/1.5 Inter,system
 h1,h2,h3,.big{font-family:Inter,system-ui,sans-serif;font-weight:700;line-height:1.15;letter-spacing:-.015em;margin:0}
 h1{font-size:clamp(28px,5vw,42px)}h2{font-size:26px}h3{font-size:19px}p{margin:.4em 0;max-width:68ch}
 .in{max-width:1240px;margin:auto;padding-inline:max(16px,3vw)}
-header{background:var(--red);color:#fff;position:relative;overflow:hidden}
-header svg{position:absolute;right:0;top:0;height:100%;width:46%;opacity:.55}
+.b-team{--band:#0b4fb3}.b-prof{--band:#0d0d0d}
+header{background:var(--band,var(--red));color:#fff;position:relative;overflow:hidden}
+header>svg{pointer-events:none;position:absolute;right:0;top:0;height:100%;width:min(100%,560px);opacity:.42;-webkit-mask:linear-gradient(90deg,#0000 30%,#000 75%);mask:linear-gradient(90deg,#0000 30%,#000 75%)}
 header .in{position:relative;padding-block:26px 0}
 nav{display:flex;gap:4px;margin-top:22px;flex-wrap:wrap}
 nav a{color:#fff;text-decoration:none;font-weight:600;padding:11px 18px;border-radius:8px 8px 0 0;background:#0003}
@@ -41,13 +42,13 @@ dl{margin:14px 0}dt{font-weight:600}dd{margin:0 0 8px;white-space:pre-line}
 .kp{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;margin:18px 0 30px}.kp .big{font-size:40px}
 textarea{min-height:92px}#csv{font:13px/1.5 ui-monospace,monospace;min-height:150px}
 .msg{min-height:1.5em;font-weight:600;color:var(--acc)}
-@media(max-width:760px){header svg{display:none}.cols{grid-template-columns:minmax(0,1fr)}.strip{grid-template-columns:minmax(0,1fr) auto}.strip>:nth-child(2){grid-row:2;grid-column:1/-1}nav a{padding:11px 13px}.kp .big{font-size:31px}th,td{padding:8px 5px}}
+@media(max-width:760px){.cols{grid-template-columns:minmax(0,1fr)}.strip{grid-template-columns:minmax(0,1fr) auto}.strip>:nth-child(2){grid-row:2;grid-column:1/-1}nav a{padding:11px 13px}.kp .big{font-size:31px}th,td{padding:8px 5px}}
 nav.sub{margin:0 0 26px;gap:6px}nav.sub button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
 nav.four{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));position:sticky;top:0;z-index:5;background:var(--bg);padding-block:8px}nav.four button{padding:8px 4px}@media(max-width:760px){nav.four button{font-size:14px}}#fiche{scroll-margin-top:72px}.narrow{max-width:680px}
 .apps{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(260px,100%),1fr));gap:16px;margin:8px 0 28px}.apps a{display:block;color:inherit;text-decoration:none;background:var(--soft);border-radius:12px;padding:22px}.apps a:hover h2{text-decoration:underline}.apps img{width:56px;height:56px;border-radius:12px;margin-bottom:10px}
 header.top{position:sticky;top:0;z-index:6}header.top .in{max-width:none;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:9px 16px}header.top h1{font-size:25px;white-space:nowrap}
 nav.sub svg{position:static;width:18px;height:18px;flex:none;opacity:1;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}nav.sub:not(.four) button{display:flex;align-items:center;justify-content:center;gap:6px}
-header.top nav{margin:0;gap:5px;flex-wrap:nowrap;justify-content:flex-end}header.top nav button{min-height:40px;color:#fff;background:#0003;border-color:#fff6;padding:6px 10px;font-size:13.5px;white-space:nowrap}header.top nav button[aria-pressed=true]{background:#fff;color:#241411;border-color:#fff}header.top :focus-visible{outline-color:#fff}
+header.top nav{margin:0;gap:5px;flex-wrap:nowrap;justify-content:flex-end}header.top nav button{min-height:40px;color:#fff;background:#262626;border-color:#fff6;padding:6px 10px;font-size:13.5px;white-space:nowrap}header.top nav button[aria-pressed=true]{background:#fff;color:#241411;border-color:#fff}header.top :focus-visible{outline-color:#fff}
 @media(max-width:860px){header.top nav button{padding:6px 7px;font-size:12.5px;gap:4px}header.top nav svg{display:none}}
 @media(max-width:700px){header.top h1{font-size:20px}header.top .in{padding:8px 12px;gap:8px}header.top nav{gap:4px}header.top nav button{width:38px;padding:0}header.top nav svg{display:block;width:20px;height:20px}header.top nav span{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}}
 @media(max-width:350px){header.top .in{flex-wrap:wrap}}
