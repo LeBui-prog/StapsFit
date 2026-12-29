@@ -1,7 +1,7 @@
 (() => {
 const APP = document.body.dataset.app;             // individuel | team | prof | demo (les trois réunies)
 const $ = s => document.querySelector(s), esc = s => String(s ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
-const PF = [['but', 'But'], ['roles', 'Rôles'], ['mat', 'Matériel'], ['place', 'Mise en place'], ['cons', 'Consignes'], ['stop', 'Validation et arrêt'], ['rem', 'Remarque'], ['src', 'Source']];
+const PF = [['but', 'Objectif'], ['roles', 'Rôles'], ['mat', 'Matériel'], ['place', 'Mise en place'], ['cons', 'Consignes'], ['stop', 'Règles de validation'], ['rem', 'Remarque'], ['src', 'Source']];
 const AGES = ['Moins de 18 ans', '18-29 ans', '30-39 ans', '40-49 ans', '50-59 ans', '60 ans et plus'];
 const MIN_REF = 10;                                // pas de repères par sexe sous ce nombre de résultats
 const MIN_STATS = 5;                               // pas de comparaison de groupe sous ce nombre de résultats
@@ -17,6 +17,8 @@ const TESTS = {
 const DOMS = ['Endurance', 'Force Inf', 'Force Sup', 'Vitesse', 'Souplesse', 'Équilibre'];
 for (const [id, dom, short] of [['nav', 0, 'Navette'], ['saut', 1, 'Saut'], ['grip', 2, 'Handgrip'], ['v30', 3, 'Sprint 30'], ['sit', 4, 'Sit and reach'], ['fla', 5, 'Flamant']]) Object.assign(TESTS[id], { dom: DOMS[dom], short, lv: window.CP_LEVELS?.[id] || null });
 for (const [id, f] of Object.entries(window.CP_FICHES || {})) Object.assign(TESTS[id], f, { src: 'Fiche de poste, UFR STAPS Reims' });
+// Trois records fictifs à vérifier par l'enseignant : or, argent, bronze
+const AVOIR = ['7/results/saut-1', '2/results/nav-1', '5/results/grip-1'].map(x => 'profiles/DemoParticipant' + x);
 const DEMO = { me: 'DemoParticipant1', team: 'DemoTeamA' };
 
 // Données fictives de la démonstration
@@ -31,7 +33,7 @@ function seed() {
     m['profiles/' + c] = { num: i + 1, group: 'g1', pub: 'demoStats', age: AGES[1], sex: i % 2 ? 'F' : 'H', consent: i !== 5, active: true };
     Object.keys(TESTS).forEach((t, j) => { if (i ? i > 5 && j > 4 : !(t in mine)) return;
       const v = i ? +R[t][i % 2 ? 'F' : 'H'].q[(k * (j + 2)) % 19].toFixed(TESTS[t].dec) : mine[t], at = Date.now() - 36e5;
-      m[`profiles/${c}/results/${t}-1`] = { test: t, v, ok: !(i === 2 && j === 1), at, by: 'team' }; });
+      m[`profiles/${c}/results/${t}-1`] = { test: t, v, ok: !(i === 2 && j === 1), at, by: 'team', ...(AVOIR.includes(`profiles/${c}/results/${t}-1`) ? {} : { val: 1 }) }; });
   });
   m['teams/a'] = { name: 'Team A', group: 'g1', members: codes.slice(0, 4), key: DEMO.team };
   m['teamAccess/' + DEMO.team] = { name: 'Team A', members: codes.slice(0, 4) };
@@ -50,21 +52,23 @@ function seedNoms(m) {
   m['groups/g2'] = { name: 'Groupe 2', pub: 'demoStats2', at: 2, an: an - 1 };
   B.forEach((n, i) => {
     const c = 'DemoAncien' + (i + 1), s = i % 2 ? 'F' : 'H'; m['profiles/' + c] = { num: i + 1, group: 'g2', pub: 'demoStats2', age: AGES[1], sex: s, consent: true, active: true, ident: `G2${s === 'F' ? 'F' : 'G'}${an - 1}E${(i >> 1) + 1}` }; if (n) m['names/' + c] = { prenom: n.split(' ')[0], nom: n.split(' ')[1], aff: i !== 3 };
-    Object.keys(TESTS).forEach((t, j) => { m[`profiles/${c}/results/${t}-1`] = { test: t, v: +R[t][s].q[(i * 5 + j * 7 + 3) % 19].toFixed(TESTS[t].dec), ok: true, at: Date.UTC(an - 1, 9, 14 + i, 9), by: 'team' }; });
+    Object.keys(TESTS).forEach((t, j) => { m[`profiles/${c}/results/${t}-1`] = { test: t, v: +R[t][s].q[(i * 5 + j * 7 + 3) % 19].toFixed(TESTS[t].dec), ok: true, at: Date.UTC(an - 1, 9, 14 + i, 9), by: 'team', val: 1 }; });
   });
 }
 
 // Démonstration déjà ouverte avec une version précédente : ajoute les fiches sans toucher aux textes saisis
 function upgrade(m) {
-  const n = m['meta/v']?.n || 0; if (n === 6) return;
+  const n = m['meta/v']?.n || 0; if (n === 8) return;
   // Barème exact : remplace les seuils déduits, garde ceux saisis à la main
   for (const [id, lv] of Object.entries(window.CP_LEVELS || {})) { const t = m['tests/' + id]; if (t) t.lv = Object.fromEntries(['F', 'H'].map(s => [s, lv[s].map((h, i) => { const o = t.lv?.[s]?.[i]; return o?.s != null && !['nav', 'fla'].includes(id) ? { s: o.s } : h; })])); }
   if (n < 4) for (const [id, f] of Object.entries(TESTS)) { const t = m['tests/' + id]; if (!t) continue; for (const k of ['u', 'tr', 'mode', 'imgs']) if (f[k] != null) t[k] = f[k]; for (const [k] of PF) if (!t[k] && f[k]) t[k] = f[k]; }
-  if (n) seedNoms(m); m['meta/v'] = { n: 6 };
+  if (n && n < 6) seedNoms(m);
+  if (n) for (const [k, d] of Object.entries(m)) if (k.includes('/results/')) { if (AVOIR.slice(n === 7 ? 1 : 0).includes(k)) delete d.val; else if (n < 7) d.val ??= 1; }   // les autres sont déjà vérifiés
+  m['meta/v'] = { n: 8 };
 }
 
 let db, note = '', draft = {}, el = 0, t0 = 0, tick = 0, busy = false;
-let tests = [], cur = APP === 'demo' ? 'smbt' : '', me = null, stats = null, ref = null, cmp = 'base', team = null, mates = [], itab = 'tests', ttab = 'ateliers', tstats = null, rf = { t: '', y: '', g: '', s: '' };
+let tests = [], cur = '', me = null, stats = null, ref = null, cmp = 'base', team = null, mates = [], itab = 'tests', ttab = 'ateliers', tstats = null, rf = { t: '', y: '', g: '', s: '' };
 let P = { tab: 'resultats', gid: ls.get('cp-group'), groups: [], teams: [], people: [], old: [], archives: [], ed: '', qr: null };
 const say = m => { note = m; const e = $('.msg'); if (e) e.textContent = m; };
 const errTxt = e => /permission/i.test(e?.code || e?.message) ? 'Accès refusé : le QR a peut-être été renouvelé.' : /unavailable|offline/i.test(e?.code || e?.message) ? 'Pas de réseau : réessayez une fois connecté.' : 'Erreur : ' + (e?.code || e?.message || e);
@@ -81,7 +85,9 @@ const clear = () => { aide = false; stop(); el = 0; draft = {}; note = ''; };
 const opt = (a, v) => a.map(x => { const [k, l] = Array.isArray(x) ? x : [x, x || 'Non précisé']; return `<option value="${esc(k)}" ${k === v ? 'selected' : ''}>${esc(l)}</option>`; }).join('');
 
 // ---- chargement ----
-const loadTests = async () => { tests = (await db.list('tests')).sort((a, b) => a.rank - b.rank); if (!tests.some(t => t.id === cur)) cur = tests[0]?.id || ''; };
+// Ordre des tests : d'abord ceux qui ont un barème (population générale), puis leur rang
+const sansBar = t => +!Object.values(t.lv || {}).some(L => L.some(h => h.s != null));
+const loadTests = async () => { tests = (await db.list('tests')).sort((a, b) => sansBar(a) - sansBar(b) || a.rank - b.rank); for (const t of tests) { t.lvs ??= window.CP_LEVELS_STAPS?.[t.id]; for (const k of ['cons', 'stop']) if (t.id === 'nav' && t[k] === window.CP_ANCIEN?.[k]) t[k] = TESTS.nav[k]; } if (!tests.some(t => t.id === cur)) cur = tests[0]?.id || ''; };
 const loadPerson = async c => { const p = await db.get('profiles/' + c); if (!p || !p.active) return null; p.code = c; p.res = await db.list(`profiles/${c}/results`); return p; };
 async function loadMe(c) { me = await loadPerson(c); if (me) me.id = await db.get('names/' + c).catch(() => null); [stats, ref] = me ? await Promise.all([db.get('stats/' + me.pub).catch(() => null), db.get('refs/base').catch(() => null)]) : [null, null]; if (me && !me.sex) itab = 'profil'; }
 async function loadTeam(k) { team = await db.get('teamAccess/' + k); mates = team ? (await Promise.all(team.members.map(c => loadPerson(c).catch(() => null)))).filter(Boolean).sort((a, b) => a.num - b.num) : []; tstats = mates[0] ? await db.get('stats/' + mates[0].pub).catch(() => null) : null; }
@@ -93,17 +99,17 @@ async function loadProf() {
   P.people = all.filter(p => p.active); P.old = all.filter(p => !p.active);   // anciens titulaires d'un numéro : restent dans la base anonyme
   if (!P.groups.some(x => x.id === P.gid)) P.gid = P.groups[0]?.id || '';
   for (const p of P.people) if (!p.ident) await donneCode(p);
-  await publish(); await publishRef();
+  await publish(); await publishRef(); suivre();
 }
 const inGroup = () => P.people.filter(p => p.group === P.gid);
 const values = (people, id) => people.filter(p => p.consent).map(p => last(p, id)).filter(r => r?.ok).map(r => r.v);
 // Publie les valeurs du groupe, triées et sans code, pour les comparaisons de l'appli Individuel
 async function publish() {
-  const rec = recTop(recRows(false));
+  const rec = recTop(recRows(false)), att = attente().filter(x => x.p.consent || x.p.id?.aff).map(x => ({ t: x.t.id, s: x.s, v: x.v, k: x.k, at: x.at }));   // att : valeurs en cours de vérification
   for (const g of P.groups) {
     const v = {}, ppl = P.people.filter(p => p.group === g.id);
     for (const t of tests) { const a = values(ppl, t.id).sort((x, y) => x - y); if (a.length >= MIN_STATS) v[t.id] = a; }
-    const sig = JSON.stringify([v, g.name, rec]); if (g.sig !== sig) { g.sig = sig; await db.set('stats/' + g.pub, { v, name: g.name, rec, at: Date.now() }); }
+    const sig = JSON.stringify([v, g.name, rec, att]); if (g.sig !== sig) { g.sig = sig; await db.set('stats/' + g.pub, { v, name: g.name, rec, att, at: Date.now() }); }
   }
 }
 // ---- identité, à part des résultats ----
@@ -125,11 +131,11 @@ async function donneCode(p) {
 // Une ligne par participant, test et année. Pour les applis Individuel et Team : le nom si le participant l'a accepté, sinon « Anonyme »
 // s'il a accepté le partage de ses résultats ; les autres ne sont pas publiés. L'enseignant voit le numéro.
 function recRows(prof) {
-  const out = []; let k = 0;
+  const out = [], wait = new Set(attente().map(x => x.r)); let k = 0;
   for (const p of [...P.people, ...P.old]) {
     const g = P.groups.find(x => x.id === p.group); k++; const nom = (prof || p.id?.aff) && nomDe(p); if (!p.sex || !(prof || nom || p.consent)) continue;
     const top = {};
-    for (const r of p.res) { const t = tests.find(x => x.id === r.test), y = g ? anGr(g) : annee(r.at), i = r.test + y; if (t && r.ok && (!top[i] || mieux(t, r.v, top[i].v))) top[i] = { t: r.test, s: p.sex, g: g?.name || 'Ancien groupe', y: String(y), v: r.v, at: r.at, n: nom || (prof ? p.ident || `N° ${p.num}` : 'Anonyme'), k }; }
+    for (const r of p.res) { const t = tests.find(x => x.id === r.test), y = g ? anGr(g) : annee(r.at), i = r.test + y; if (t && r.ok && (prof || !wait.has(r)) && (!top[i] || mieux(t, r.v, top[i].v))) top[i] = { t: r.test, s: p.sex, g: g?.name || 'Ancien groupe', y: String(y), v: r.v, at: r.at, n: nom || (prof ? p.ident || `N° ${p.num}` : 'Anonyme'), k, ...(wait.has(r) ? { w: 1 } : {}) }; }
     out.push(...Object.values(top));
   }
   for (const a of P.archives) for (const x of a.rows) { const [t, s, , v] = x.split('|'); k++; if (s) out.push({ t, s, g: 'Base importée', y: (a.name.match(/20\d\d/) || [String(new Date(a.at).getFullYear())])[0], v: +v, at: 0, n: 'Anonyme', k }); }
@@ -144,13 +150,77 @@ function recTop(rows) {
 const medal = n => `<svg class="md m${n}" viewBox="0 0 32 40" role="img" aria-label="${['Or', 'Argent', 'Bronze'][n - 1]}"><path d="M7 0h7l4 13h-7zM25 0h-7l-4 13h7z"/><circle cx="16" cy="25" r="14"/><circle class="in2" cx="16" cy="25" r="10.5"/><text x="16" y="30" text-anchor="middle">${n}</text></svg>`;
 function podium(rows, t, s) {
   const vus = new Set(), a = recTri(t, rows.filter(r => r.t === t.id && r.s === s && (!rf.y || r.y === rf.y) && (!rf.g || r.g === rf.g))).filter(r => !vus.has(r.k) && vus.add(r.k)).slice(0, 3);
-  return `<div><h4>${s === 'F' ? 'Femmes' : 'Hommes'}</h4>${a.length ? `<ol class="pod">${a.map(r => { const n = a.findIndex(x => x.v === r.v) + 1; return `<li>${medal(n)}<div><b>${esc(r.n)}</b><small>${esc(r.g)}, ${esc(r.y)}</small></div><strong>${esc(mes(r.v, t))}</strong></li>`; }).join('')}</ol>` : '<p class="vide">Pas encore de record.</p>'}</div>`;
+  return `<div><h4>${s === 'F' ? 'Femmes' : 'Hommes'}</h4>${a.length ? `<ol class="pod">${a.map(r => { const n = a.findIndex(x => x.v === r.v) + 1; return `<li>${medal(n)}<div><b>${esc(r.n)}</b><small>${esc(r.g)}, ${esc(r.y)}${r.w ? '<br><em>En attente</em>' : ''}</small></div><strong>${esc(mes(r.v, t))}</strong></li>`; }).join('')}</ol>` : '<p class="vide">Pas encore de record.</p>'}</div>`;
 }
 function recView(rows, at) {
   const u = k => [...new Set((rows || []).map(r => r[k]))].sort(), S = rf.s ? [rf.s] : ['F', 'H'];
   if (rf.y && !u('y').includes(rf.y)) rf.y = ''; if (rf.g && !u('g').includes(rf.g)) rf.g = ''; if (rf.t && !tests.some(t => t.id === rf.t)) rf.t = '';
   return `<section><h2>Records</h2><div class="rf">${[['t', 'Test', [['', 'Tous'], ...tests.map(t => [t.id, NAMES[t.id] || t.n])]], ['y', 'Année', [['', 'Toutes'], ...u('y').reverse()]], ['g', 'Groupe', [['', 'Tous'], ...u('g')]], ['s', 'Genre', [['', 'Tous'], ['F', 'Femmes'], ['H', 'Hommes']]]].map(([k, l, o]) => `<label>${l}<select id="rf-${k}" data-rf="${k}">${opt(o, rf[k])}</select></label>`).join('')}</div>${msg()}
 ${rows?.length ? `<div class="recs ${rf.t ? 'un' : ''}">${tests.filter(t => !rf.t || t.id === rf.t).map(t => `<article><h3>${esc(t.n)}</h3><div class="${S.length > 1 ? 'fh' : ''}">${S.map(s => podium(rows, t, s)).join('')}</div></article>`).join('')}</div>${at ? `<p class="demo">Classement mis à jour le ${new Date(at).toLocaleString('fr-FR', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' })}, à l'ouverture de l'appli Prof.</p>` : ''}` : "<p>Les records s'afficheront ici après les premiers tests.</p>"}</section>`;
+}
+// ---- alertes « Record battu » ----
+const MEDS = ["d'or", "d'argent", 'de bronze'];
+// Podium d'une liste de résultats : le meilleur de chaque personne (k), trois au plus
+const trois = (t, L) => { const vus = new Set(); return recTri(t, [...L]).filter(x => !vus.has(x.k) && vus.add(x.k)).slice(0, 3); };
+// Médaille prise par la valeur v à un podium : n = 1 or, 2 argent, 3 bronze ; null si elle ne bat personne
+function prise(t, v, L) {
+  const p = trois(t, L); if (!p.length || !mieux(t, v, p.at(-1).v)) return null;
+  const n = p.filter(x => mieux(t, x.v, v)).length + 1; return { n, old: p[n - 1], egal: p[n - 1].v === v };
+}
+const titre = x => `Record ${MEDS[x.n - 1]} ${x.egal ? 'égalé' : 'battu'}`;
+let alerte = null;   // { p, t, id, v, n, old, egal } : record à confirmer par l'utilisateur
+const confirmes = new Set(), cleRec = (p, t, v) => [p.code, t.id, v].join();
+function guette(p, t, r, o) {   // après chaque enregistrement ; o = le résultat que celui-ci remplace
+  if (confirmes.has(cleRec(p, t, r.v)) || (o?.ok && o.v === r.v) || !r.ok || !p.sex || view() === 'prof') return;
+  const S = view() === 'team' ? tstats : stats, bon = x => x.test === t.id && x.ok && x !== r && x !== o;
+  // Podium publié par l'appli Prof, avec les valeurs en cours de vérification, puis les résultats de cet appareil qui n'y sont pas encore
+  let L = [...(S?.rec || []), ...(S?.att || []).map(x => ({ ...x, w: 1 }))].filter(x => x.t === t.id && x.s === p.sex); if (!L.length) return;
+  if (o) L = L.filter(x => !(x.at === o.at && x.v === o.v));
+  if (p.res.some(x => bon(x) && !mieux(t, r.v, x.v))) return;   // pas mieux que son propre résultat
+  for (const x of view() === 'team' ? mates : [me]) if (x.sex === p.sex) { const R = x.res.filter(bon), k = L.find(y => R.some(z => z.at === y.at && z.v === y.v))?.k ?? x.code; L.push(...R.map(z => ({ v: z.v, at: z.at, k }))); }
+  const m = prise(t, r.v, L); if (m) { alerte = { ...m, p, t, id: r.id, v: r.v }; navigator.vibrate?.([120, 80, 120, 80, 240]); }
+}
+const alerteView = () => { const { p, t, v, n, old, egal } = alerte; return `<div class="veil"></div><div class="aide alr" role="alertdialog" aria-labelledby="alt">${medal(n)}<h2 id="alt">${titre(alerte)} !</h2>
+<p class="big">${esc(mes(v, t))}</p><p>${view() === 'team' ? `N° ${esc(p.num)}, ` : ''}${esc(t.n)}, ${p.sex === 'F' ? 'femmes' : 'hommes'}${egal ? '' : `<br>Ancien record ${MEDS[n - 1]} : ${esc(mes(old.v, t))}${old.w ? ' (en attente de validation)' : ''}`}</p>
+<p><b>Le protocole a-t-il été respecté ?</b><br>Votre enseignant sera prévenu et validera ce record.</p>${t.cons ? `<details><summary>Revoir les consignes</summary>${rich(t.cons)}</details>` : ''}
+<button class="p go" data-a="alok">Oui, protocole respecté</button><button data-a="alko">Non, ${ess && !['equi'].includes(MES[ess.id].vue) ? 'compter cet essai comme nul' : 'classer hors protocole'}</button></div>`; };
+// Prof : résultats du podium actuel qui y ont pris la place d'un autre et que l'enseignant n'a pas encore validés (val). Compléter un podium vide n'est pas battre un record.
+function attente() {
+  const out = [], gens = [...P.people, ...P.old].map((p, i) => ({ p, k: i + 1 }));
+  for (const t of tests) for (const s of ['F', 'H']) {
+    const L = [...P.archives.flatMap((a, i) => a.rows.map(x => x.split('|')).filter(x => x[0] === t.id && x[1] === s).map((x, j) => ({ v: +x[3], at: 0, fix: 1, k: `a${i}-${j}` }))),
+      ...gens.filter(({ p }) => p.sex === s).flatMap(({ p, k }) => p.res.filter(r => r.test === t.id && r.ok).map(r => ({ v: r.v, at: r.at, fix: r.val, k, p, r })))].sort((a, b) => a.at - b.at);
+    const top = trois(t, L), der = top.at(-1);
+    for (const x of L) {
+      if (x.fix || mieux(t, der.v, x.v) || L.some(y => y.k === x.k && (mieux(t, y.v, x.v) || (y.v === x.v && y.at < x.at)))) continue;
+      const avant = L.slice(0, L.indexOf(x)), m = prise(t, x.v, avant); if (!m) continue;
+      const n = top.filter(y => mieux(t, y.v, x.v)).length + 1, old = trois(t, avant)[n - 1] || m.old; out.push({ ...x, t, s, n, old, egal: old.v === x.v });
+    }
+  }
+  return out.sort((a, b) => b.at - a.at);
+}
+const cle = x => `${x.p.code}/${x.r.id}`, qui = p => nomDe(p) || p.ident || `N° ${p.num}`;
+// Arrivée des résultats en direct tant que l'appli Prof est ouverte
+let suivi = null;
+function suivre() {
+  P.vus = new Set(attente().map(cle)); if (suivi) return;
+  suivi = db.watch('results', rs => {
+    const par = {}; for (const r of rs) (par[r.path.split('/')[1]] ??= []).push(r); for (const p of [...P.people, ...P.old]) p.res = par[p.code] || [];
+    const L = attente(), neuf = L.filter(x => !P.vus.has(cle(x))); P.vus = new Set(L.map(cle)); if (view() !== 'prof') return;
+    if (neuf.length) { P.tard = false; publish().catch(e => say(errTxt(e))); if (!sonOn()) sonne(); }   // pas de bip par-dessus la bande-son
+    if (P.tab === 'records' && !son && !draft.sure) draw(); else profAlerte();
+  }, () => { suivi = null; });
+}
+function profAlerte() {   // bandeau hors de la page, pour ne pas interrompre une saisie ; il attend la fin de la bande-son
+  let e = $('#al'); if (!e) { e = document.createElement('div'); e.id = 'al'; e.setAttribute('role', 'status'); document.body.append(e); }
+  const L = view() === 'prof' && db?.teacher ? attente() : [], x = L[0]; if ($('#pnav')) $('#pnav').innerHTML = db?.teacher ? ptabs() : '';
+  e.hidden = !L.length || P.tard || P.tab === 'records' || !!son; document.body.classList.toggle('al', !e.hidden); if (e.hidden) { e.innerHTML = ''; return; }
+  e.innerHTML = `${medal(x.n)}<div><b>${L.length > 1 ? `${L.length} records en attente de validation` : `${titre(x)}, à valider`}</b><br>${esc(qui(x.p))} : ${esc(mes(x.v, x.t))}, ${esc(x.t.n)}</div><button class="p" data-a="tab" data-v="records">Voir la liste</button><button data-a="tard">Plus tard</button>`;
+}
+function attenteView() {
+  const L = attente(); if (!L.length && !P.refus) return '<section class="av"><h2>En attente de validation</h2><p>Aucun record en attente.</p></section>';
+  return `<section class="av"><h2>En attente de validation${L.length ? ` (${L.length})` : ''}</h2>${L.length ? "<p>Validez-les quand vous voulez : la liste est conservée. D'ici là, ces records n'apparaissent pas dans les applis utilisateur et Team.</p>" : ''}${P.refus ? `<p class="row"><span>Record de ${esc(qui(P.refus.p))} refusé : résultat classé hors protocole.</span><button data-a="arev">Annuler ce refus</button></p>` : ''}
+${L.map(x => `<article>${medal(x.n)}<div><b>${esc(qui(x.p))}</b><small>${esc([nomDe(x.p) && x.p.ident, P.groups.find(g => g.id === x.p.group)?.name, new Date(x.at).toLocaleString('fr-FR', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' }), x.r.by === 'team' ? 'saisi en Team' : 'saisi en solo'].filter(Boolean).join(', '))}</small></div><div><b>${esc(x.t.n)}, ${x.s === 'F' ? 'femmes' : 'hommes'}</b><small>${titre(x)}${x.egal ? '' : `, ancien : ${esc(mes(x.old.v, x.t))}`}</small></div><strong>${esc(mes(x.v, x.t))}</strong><div class="row ac"><button class="p" data-a="aval" data-v="${esc(cle(x))}">Valider</button><button data-a="aref" data-v="${esc(cle(x))}">Refuser</button></div></article>`).join('')}</section>`;
 }
 // Base anonyme : résultats importés et résultats des participants ayant donné leur accord, sous la forme { t: test, s: sexe, a: âge, v: valeur }
 const baseRows = () => [...P.archives.flatMap(a => a.rows.map(x => { const [t, s, g, v] = x.split('|'); return { t, s, a: g, v: +v }; })),
@@ -164,7 +234,7 @@ async function publishRef() {
   await db.set('refs/base', { label: 'Base anonyme', t });
 }
 const syncTeam = t => db.set('teamAccess/' + t.key, { name: t.name, members: t.members });
-const addResult = async (p, t, v, ok, by, tries) => { const d = { test: t.id, v, ok, at: Date.now(), by, ...(tries ? { tries } : {}) }, id = `${t.id}-${d.at}`; await db.set(`profiles/${p.code}/results/${id}`, d); p.res.push({ ...d, id }); };
+const addResult = async (p, t, v, ok, by, tries, o, muet) => { const d = { test: t.id, v, ok, at: Date.now(), by, ...(tries ? { tries } : {}) }, id = `${t.id}-${d.at}`; await db.set(`profiles/${p.code}/results/${id}`, d); const r = { ...d, id }; p.res.push(r); if (!muet) guette(p, t, r, o); };
 const delResult = async (p, r) => { await db.del(`profiles/${p.code}/results/${r.id}`); p.res = p.res.filter(x => x !== r); };
 
 // ---- QR codes ----
@@ -209,9 +279,9 @@ const dist = m => m.toLocaleString('fr-FR') + ' m';
 const palier = n => { let p = 0; while (p < PAL.length && n >= PAL[p]) n -= PAL[p++]; return { p, k: p < PAL.length ? n : 0, of: PAL[Math.min(p, PAL.length - 1)] }; };
 const vit = p => (8 + Math.min(p, PAL.length - 1) / 2).toLocaleString('fr-FR');
 const faits = n => Math.max(0, palier(n).p - 1);             // paliers validés, le départ ne compte pas
-const runN = () => run.log.reduce((a, x) => a + x, 0);       // 2 = aller-retour, 1 = aller seul, 0 = retard
-// Retards récents : effacés par deux allers-retours validés de suite
-const lates = () => { let k = 0, ar = 0; for (const x of [...run.log].reverse()) { if (x) { if (++ar > 1) break; } else { k++; ar = 0; } } return k; };
+const runN = () => run.log.reduce((a, x) => a + x, 0);       // 1 = trajet de 20 m validé, 0 = retard
+// Un retard ne tient que jusqu'au trajet validé suivant ; deux retards de suite terminent le test
+const enRetard = () => run.log.at(-1) === 0, deuxRetards = () => enRetard() && run.log.at(-2) === 0;
 const live = r => r?.tries?.length === 4 && r.test === 'nav';
 const record = p => p.res.filter(r => live(r) && r.ok).sort((a, b) => b.tries[1] - a.tries[1])[0];
 const keepRun = () => ls.set('cp-run', run ? JSON.stringify(run) : '');   // une page rechargée par erreur ne perd pas le test
@@ -219,17 +289,17 @@ function runClock() { clearInterval(runTick); if (run?.t0 && !run.end) runTick =
 let lock = null; const awake = on => { if (on) navigator.wakeLock?.request('screen').then(l => { lock = l; }, () => {}); else { lock?.release?.().catch(() => {}); lock = null; } };
 document.addEventListener('visibilitychange', () => { if (!document.hidden && ((run?.t0 && !run.end) || (sonOn() && !son.pause && !son.fini))) awake(true); });
 function liveView() {
-  const t = test('nav'), p = runner(), n = runN(), g = palier(n), m = n * TRAJET, rec = record(p), L = lates();
+  const t = test('nav'), p = runner(), n = runN(), g = palier(n), m = n * TRAJET, rec = record(p), L = enRetard();
   const top = `<div class="lt"><b>N° ${esc(p.num)}</b><button class="i" data-a="aide" aria-label="Consignes">i</button><button data-a="rquit" class="x">${draft.sure === 'rquit,1' ? 'Abandonner ce passage ?' : 'Quitter'}</button></div>`;
-  if (run.end) return `<div class="live fin">${top}<h2>Test terminé</h2><div class="pv"><button data-a="radj" data-v="-1" aria-label="Un palier de moins">−</button><div><div class="big">${run.pal}</div>${run.pal > 1 ? 'paliers validés' : 'palier validé'}</div><button data-a="radj" data-v="1" aria-label="Un palier de plus">+</button></div>
-<div class="duo"><div><div class="big">${dist(m)}</div>parcourus</div><div><div class="big">${mmss(runMs())}</div>de course</div></div>${rec ? `<p class="rec">${m > rec.tries[1] ? `Record battu de ${dist(m - rec.tries[1])} !` : `Record : ${dist(rec.tries[1])}`}</p>` : ''}
-<label class="c"><input type="checkbox" id="rok" ${run.ok ? 'checked' : ''}><span>Protocole respecté</span></label><button class="p go" data-a="rsave">Enregistrer</button><button data-a="rback">Reprendre le test</button>${msg()}</div>`;
+  if (run.end) return `<div class="live fin">${top}<h2>Test terminé</h2>${note ? `<p class="rec">${esc(note)}</p>` : ''}<div class="pv"><button data-a="radj" data-v="-1" aria-label="Un palier de moins">−</button><div><div class="big">${run.pal}</div>${run.pal > 1 ? 'paliers validés' : 'palier validé'}</div><button data-a="radj" data-v="1" aria-label="Un palier de plus">+</button></div>
+<div class="duo"><div><div class="big">${dist(m)}</div>parcourus</div><div><div class="big">${mmss(runMs())}</div>de course</div></div>${rec ? `<p class="rec">${m > rec.tries[1] ? `Record personnel battu de ${dist(m - rec.tries[1])} !` : `Record personnel : ${dist(rec.tries[1])}`}</p>` : ''}
+<label class="c"><input type="checkbox" id="rok" ${run.ok ? 'checked' : ''}><span>Protocole respecté</span></label><button class="p go" data-a="rsave">Enregistrer</button><button data-a="rback">${deuxRetards() ? 'Erreur de saisie : reprendre le test' : 'Reprendre le test'}</button></div>`;
   return `<div class="live">${top}<div class="ph"><div><small>Palier</small><div class="big">${Math.min(g.p, PAL.length - 1)}</div></div><div><small>Vitesse</small><div class="big">${vit(g.p)} <small>km/h</small></div></div></div>
 <div class="jg" role="img" aria-label="Palier ${g.p} : ${g.k} trajets sur ${g.of}">${Array.from({ length: g.of }, (_, i) => `<i class="${i < g.k || g.p === PAL.length ? 'on' : ''}"></i>`).join('')}</div>
 <div class="ps" aria-hidden="true">${PAL.map((_, i) => `<span class="${i < g.p ? 'on' : i === g.p ? 'now' : ''}">${i}</span>`).join('')}</div>
 <div class="duo"><div><div class="big">${dist(m)}</div>distance</div><div><div class="big" id="rt">${mmss(runMs())}</div>temps</div></div>
-<p class="rec" role="status">${L > 1 ? '<b class="off">2 retards : terminez s\'ils sont consécutifs.</b>' : note ? esc(note) : rec ? (m > rec.tries[1] ? 'Record battu !' : `Record à battre : ${dist(rec.tries[1])}, encore ${dist(rec.tries[1] - m)}`) : ''}</p>
-${run.t0 ? `<button class="p go" data-a="rar">Aller-retour validé</button><div class="q"><button data-a="rlate" class="${L ? 'lt1' : ''}">Retard${L ? ` (${L})` : ''}</button><button data-a="rone">Aller seul</button><button data-a="rundo" ${run.log.length ? '' : 'disabled'}>Annuler</button></div><button class="end" data-a="rend">Terminer le test</button>` : '<button class="p go" data-a="rstart">Démarrer<small>avec la bande-son</small></button>'}</div>`;
+<p class="rec" role="status">${L ? '<b class="off">1 retard : au prochain, le test est terminé.</b>' : note ? esc(note) : rec ? (m > rec.tries[1] ? 'Record personnel battu !' : `Record personnel à battre : ${dist(rec.tries[1])}, encore ${dist(rec.tries[1] - m)}`) : ''}</p>
+${run.t0 ? `<button class="p go" data-a="rtr">Trajet validé<small>20 m</small></button><div class="q duo2"><button data-a="rlate" class="${L ? 'lt1' : ''}">${L ? '2e retard : fin du test' : 'Retard'}</button><button data-a="rundo" ${run.log.length ? '' : 'disabled'}>Annuler</button></div>${regles(t)}<button class="end" data-a="rend">Terminer le test</button>` : '<button class="p go" data-a="rstart">Démarrer<small>avec la bande-son</small></button>'}</div>`;
 }
 // ---- bande-son du test navette (appli Prof) : le MP3 de l'équipe, gardé sur l'appareil, ou des bips créés par l'appli ----
 const BIPS = []; for (let n = 1, t = 0, v = 8, d = 0; v <= 18;) { const m = v / 3.6 * 60; if (n * TRAJET - d > m) { d += m; t += 60; v += .5; } else BIPS.push(t + (n++ * TRAJET - d) / (v / 3.6)); }
@@ -268,7 +338,7 @@ const sonView = () => `<div class="live"><div class="lt"><b>Bande-son</b><button
 const metre = x => x + ' m', kilo = x => x + ' kg', centi = x => String(x).replace('-', '−') + ' cm', seconde = x => virg(x) + ' s';
 const MES = {   // min et max : échelle affichée ; bas et lim : mesures acceptées ; pas : boutons − et + ; rep : repères de l'échelle
   saut: { min: 0, max: 340, bas: 1, lim: 340, base: 200, pas: 1, rep: [100, 200, 300], ech: x => metre(x / 100), larg: 3.1, vue: 'arc', qui: 'Qui saute ?', ok: 'Valider le saut', nul: 'Saut nul', vide: 'Aucun saut valable' },
-  grip: { min: 0, max: 80, bas: .1, lim: 100, base: 30, pas: .1, rep: [20, 40, 60], ech: kilo, larg: 3.7, vue: 'mains', fixe: true, qui: 'Qui serre ?', ok: "Valider l'essai", nul: 'Essai nul', vide: 'Résultat incomplet', noms: ['Dom. 1', 'Non dom. 1', 'Dom. 2', 'Non dom. 2'], tenir: ['Serrez !', 'Relâchez'] },
+  grip: { min: 0, max: 80, bas: .1, lim: 100, base: 30, pas: .1, rep: [20, 40, 60], ech: kilo, larg: 3.7, vue: 'mains', qui: 'Qui serre ?', ok: "Valider l'essai", nul: 'Essai nul', vide: 'Résultat incomplet', noms: ['Dom. 1', 'Non dom. 1', 'Dom. 2', 'Non dom. 2'], tenir: ['Serrez !', 'Relâchez'] },
   smbt: { min: 0, max: 12, bas: .1, lim: 25, base: 6, pas: .1, rep: [2, 4, 6, 8, 10], ech: metre, larg: 3.7, vue: 'arc', qui: 'Qui lance ?', ok: 'Valider le lancer', nul: 'Lancer nul', vide: 'Aucun lancer valable', avant: "D'abord une tentative, pour placer le juge mesure." },
   v30: { min: 3.5, max: 6, bas: 2, lim: 30, base: 5, pas: .01, rep: [5.5, 5, 4.5, 4], ech: seconde, larg: 4, vue: 'course', fixe: true, chrono: true, dist: 30, qui: 'Qui court ?', ok: 'Valider le temps', nul: 'Course nulle', vide: 'Aucune course valable', avant: 'Démarrez au passage de la 1re porte, ou entrez le temps.' },
   terrain: { min: 3, max: 5, bas: 1, lim: 60, base: 4, pas: .01, rep: [4.5, 4, 3.5], ech: seconde, larg: 4, vue: 'course', fixe: true, chrono: true, qui: 'Qui court ?', ok: 'Valider le temps', nul: 'Course nulle', vide: 'Aucune course valable', avant: 'Lancez le chrono, ou entrez le temps.' },
@@ -290,7 +360,7 @@ const score = (t, a) => { if (t.mode !== 'hands') return best(t, a); const [d, n
 const virg = x => String(x).replace('.', ',').replace('-', '−');
 const mes = (x, t) => `${fmt(x, t).replace('-', '−')} ${unit(t, x)}`;
 const essRec = (p, t) => best(t, p.res.filter(r => r.test === t.id && r.ok && r.id !== ess.rid).map(r => r.v));
-const seuils = (p, t) => { const a = (t.lv?.[p.sex] || []).map(h => h.s); return a.length === 4 && a.every(x => x != null) ? a : null; };
+const seuils = (p, t) => { const a = (t[pop]?.[p.sex] || []).map(h => h.s); return a.length === 4 && a.every(x => x != null) ? a : null; };
 const niveau = (t, s, v) => 1 + s.filter(x => v === x || mieux(t, v, x)).length;
 const enCours = v => { const i = ess.t.indexOf(null); return ess.t.map((x, j) => j === i ? v : x); };
 function essMsg() {
@@ -299,26 +369,26 @@ function essMsg() {
   if (ess.t0) return top === null ? '' : `À battre : ${mes(top, t)}`;
   if (v === null) return C.avant && ess.t[0] === null ? C.avant : top !== null ? `À battre : ${mes(top, t)}` : C.fixe ? '' : 'Touchez le dessin ou entrez la mesure.';
   const k = s && niveau(t, s, v), d = C.pas < .1 ? 100 : C.pas < 1 ? 10 : 1, reste = k && k < 5 ? Math.ceil(Math.abs(s[k - 1] - v) * d - 1e-6) / d : 0;
-  return [top !== null && mieux(t, v, top) ? (rec !== null && mieux(t, v, rec) ? 'Record battu !' : 'Meilleur essai !') : '', k ? `Niveau ${k}${reste ? `, encore ${virg(reste)} ${t.u} pour le niveau ${k + 1}.` : ' !'}` : '', C.dist ? `Moyenne : ${(C.dist / v * 3.6).toLocaleString('fr-FR', { maximumFractionDigits: 1 })} km/h.` : ''].filter(Boolean).join(' ') || (top !== null ? `À battre : ${mes(top, t)}` : '');
+  return [top !== null && mieux(t, v, top) ? (rec !== null && mieux(t, v, rec) ? 'Record personnel battu !' : 'Meilleur essai !') : '', k ? `Niveau ${k}${reste ? `, encore ${virg(reste)} ${t.u} pour le niveau ${k + 1}.` : ' !'}` : '', C.dist ? `Moyenne : ${(C.dist / v * 3.6).toLocaleString('fr-FR', { maximumFractionDigits: 1 })} km/h.` : ''].filter(Boolean).join(' ') || (top !== null ? `À battre : ${mes(top, t)}` : '');
 }
 function gripMsg(t, s, rec) {
   const i = ess.t.indexOf(null), a = enCours(ess.v), autre = mains(t, a)[1 - i % 2], m = score(t, a);
-  if (ess.v === null) return `${i % 2 ? 'Main non dominante' : 'Main dominante'}, essai ${i < 2 ? 1 : 2}`;
-  if (m === null) return "La moyenne apparaîtra après un essai de l'autre main.";
+  if (ess.v === null) return `${i % 2 ? 'Main non dominante' : 'Main dominante'}, essai ${i < 2 ? 1 : 2} : entrez les kilos ou glissez sur la jauge.`;
+  if (m === null) return `${mes(ess.v, t)} avec cette main. La moyenne viendra avec l'autre main.`;
   const k = s && niveau(t, s, m), but = k && k < 5 ? Math.ceil((2 * s[k - 1] - autre) * 10 - 1e-6) / 10 : 0;
-  return `Moyenne ${mes(m, t)}${rec !== null && m > rec ? ', record battu !' : '.'}${k ? ` Niveau ${k}${but ? `. Niveau ${k + 1} à ${mes(but, t)} avec cette main` : ' !'}` : ''}`;
+  return `Moyenne ${mes(m, t)}${rec !== null && m > rec ? ', record personnel battu !' : '.'}${k ? ` Niveau ${k}${but ? `. Niveau ${k + 1} à ${mes(but, t)} avec cette main` : ' !'}` : ''}`;
 }
 const pos = a => { const { min, max } = MES[ess.id], x = (Math.min(max, Math.max(min, a)) - min) / (max - min) * 100; return +(test(ess.id).low ? 100 - x : x).toFixed(2); };   // à droite = meilleur
 // Échelle du barème, avec le repère de la mesure (ou de la moyenne)
-function sol(v) {
+function sol(v, seul) {   // seul : une seule main mesurée, repère provisoire
   const p = jumper(), t = test(ess.id), C = MES[ess.id], s = seuils(p, t), z = s ? [0, ...s.map(pos), 100] : [0, 100];
-  return `<div class="sol">${z.slice(1).map((b, i) => `<i class="n${s ? i + 1 : 0}" style="left:${z[i]}%;right:${100 - b}%">${s ? i + 1 : ''}</i>`).join('')}${v !== null ? `<u style="left:${pos(v)}%"></u>` : ''}</div><div class="reg" aria-hidden="true">${C.rep.map(m => `<span style="left:${pos(m)}%">${C.ech(m)}</span>`).join('')}</div>`;
+  return `<div class="sol">${z.slice(1).map((b, i) => `<i class="n${s ? i + 1 : 0}" style="left:${z[i]}%;right:${100 - b}%">${s && b - z[i] > 5 ? i + 1 : ''}</i>`).join('')}${v !== null ? `<u class="${seul ? 'pv1' : ''}" style="left:${pos(v)}%"></u>` : ''}</div><div class="reg" aria-hidden="true">${C.rep.map(m => `<span style="left:${pos(m)}%">${C.ech(m)}</span>`).join('')}</div>`;
 }
 function dessin(v) {
   const p = jumper(), t = test(ess.id), C = MES[ess.id], fin = !ess.t.includes(null), b = best(t, ess.t), rec = essRec(p, t), fl = rec !== null ? `<span class="fl" style="left:${pos(rec)}%">Record</span>` : '';
   if (C.vue === 'mains') {
     const i = ess.t.indexOf(null), a = enCours(v);
-    return `<div class="hd">${mains(t, a).map((x, h) => `<div class="${i >= 0 && i % 2 === h ? 'cur' : ''}"><span>${h ? 'Main non dominante' : 'Main dominante'}</span><b>${x !== null ? mes(x, t) : '–'}</b><p><i style="width:${x !== null ? pos(x) : 0}%"></i></p></div>`).join('')}</div>${sol(score(t, a))}`;
+    return `<div class="hd">${mains(t, a).map((x, h) => `<div class="${i >= 0 && i % 2 === h ? 'cur' : ''}"><span>${h ? 'Main non dominante' : 'Main dominante'}</span><b>${x !== null ? mes(x, t) : '–'}</b><p><i style="width:${x !== null ? pos(x) : 0}%"></i></p></div>`).join('')}</div>${sol(score(t, a) ?? best(t, mains(t, a)), score(t, a) === null)}`;
   }
   let haut = '';
   if (C.vue === 'arc') {
@@ -340,12 +410,12 @@ function essView() {
   const t = test(ess.id), p = jumper(), C = MES[ess.id], i = ess.t.indexOf(null), b = score(t, ess.t), H = t.mode === 'hands', M2 = H ? mains(t, ess.t) : [b, b], s = seuils(p, t), rec = essRec(p, t), un = t.tr === 1;
   if (C.vue === 'equi' && i >= 0) return equiView(t, s);
   const top = essTop() + (un ? '' : `<div class="es">${ess.t.map((x, j) => `<div class="${j === i ? 'now' : ''} ${typeof x === 'number' && x === M2[j % 2] ? 'top' : ''}"><small>${C.noms?.[j] || `Essai ${j + 1}`}</small><b>${j === i ? '…' : x === null ? '–' : x === 'N' ? 'Nul' : virg(x)}</b></div>`).join('')}</div>`);
-  if (i < 0) return `<div class="live fin">${top}<div class="mr"><div class="big">${b !== null ? `${fmt(b, t).replace('-', '−')} <small>${esc(unit(t, b))}</small>` : C.vide}</div>${b !== null ? `<p>${H ? 'Moyenne des deux mains' : un ? 'Résultat' : 'Meilleur essai'}${s ? `, niveau ${niveau(t, s, b)} sur 5` : ''}</p>` : ''}${b !== null && rec !== null ? `<p class="rec">${mieux(t, b, rec) ? `Record battu de ${mes(Math.abs(+(b - rec).toFixed(2)), t)} !` : `Record : ${mes(rec, t)}`}</p>` : ''}</div><div id="pi" class="pi fixe">${dessin(null)}</div>
+  if (i < 0) return `<div class="live fin">${top}<div class="mr"><div class="big">${b !== null ? `${fmt(b, t).replace('-', '−')} <small>${esc(unit(t, b))}</small>` : C.vide}</div>${b !== null ? `<p>${H ? 'Moyenne des deux mains' : un ? 'Résultat' : 'Meilleur essai'}${s ? `, niveau ${niveau(t, s, b)} sur 5` : ''}</p>` : ''}${b !== null && rec !== null ? `<p class="rec">${mieux(t, b, rec) ? `Record personnel battu de ${mes(Math.abs(+(b - rec).toFixed(2)), t)} !` : `Record personnel : ${mes(rec, t)}`}</p>` : ''}</div><div id="pi" class="pi fixe">${dessin(null)}</div>
 <button class="p go" data-a="equit">${view() === 'team' ? 'Participant suivant' : 'Terminer'}</button>${C.vue === 'equi' ? `<div class="q"><button data-a="eqfix" data-v="-1" ${b ? '' : 'disabled'}>− 1 perte</button><button data-a="eqfix" data-v="1">+ 1 perte</button><button data-a="eredo">Refaire</button></div>` : '<div class="q duo2"><button data-a="eundo">Corriger le dernier essai</button><button data-a="eredo">Refaire le test</button></div>'}${msg()}</div>`;
   const plus = `${C.tenir ? '<button data-a="etenir" id="srr">Chrono 3 s</button>' : ''}${C.signe ? '<button data-a="esign" aria-label="Changer le signe">+ / −</button>' : ''}`;
   return `<div class="live">${top}<div class="pv mv"><button data-a="eadj" data-v="-1" aria-label="Un peu moins">−</button><label><input id="ev" inputmode="decimal" autocomplete="off" aria-label="Mesure en ${esc(t.u)}" placeholder="–" style="width:${C.larg}ch" ${ess.t0 ? 'readonly' : ''} value="${ess.v !== null ? virg(ess.v) : ''}"><span>${esc(t.u)}</span></label><button data-a="eadj" data-v="1" aria-label="Un peu plus">+</button></div>
 <div id="pi" class="pi ${C.fixe ? 'fixe' : ''}">${dessin(ess.v)}</div><p class="rec" id="em" role="status">${essMsg()}</p>
-<div id="gb" class="gb">${goBtn()}</div><div class="q q${2 + !!C.tenir + !!C.signe}">${plus}<button data-a="enul">${C.nul}</button><button data-a="eundo" id="eun" ${i || ess.v !== null ? '' : 'disabled'}>Annuler</button></div>${msg()}</div>`;
+<div id="gb" class="gb">${goBtn()}</div>${regles(t)}<div class="q q${2 + !!C.tenir + !!C.signe}">${plus}<button data-a="enul">${C.nul}</button><button data-a="eundo" id="eun" ${i || ess.v !== null ? '' : 'disabled'}>Annuler</button></div>${msg()}</div>`;
 }
 // Flamant : une minute d'équilibre cumulée, le chrono s'arrête à chaque perte
 const eqSecs = () => Math.min(LIMIT, (ess.el + (ess.t0 ? performance.now() - ess.t0 : 0)) / 1000);
@@ -354,7 +424,7 @@ function equiView(t, s) {
   const x = eqSecs(), go = ess.t0, deb = x || ess.n;
   return `<div class="live">${essTop()}<div class="duo eq"><div><div class="big" id="et">${Math.ceil(LIMIT - x)}</div>secondes à tenir</div><div><div class="big">${ess.n}</div>perte${ess.n > 1 ? 's' : ''} d'équilibre</div></div>
 <div class="jt"><i id="ej" style="width:${x / LIMIT * 100}%"></i></div><div id="pi" class="pi fixe">${sol(ess.n)}</div><p class="rec" role="status">${eqMsg(t, s)}</p>
-${go ? '<button class="p go stop" data-a="eqperte">Perte d\'équilibre<small>le chrono s\'arrête</small></button>' : `<button class="p go" data-a="eqgo">${deb ? 'Reprendre' : 'Démarrer'}<small>${deb ? 'une fois la position retrouvée' : "quand l'assistant est lâché"}</small></button>`}
+${go ? '<button class="p go stop" data-a="eqperte">Perte d\'équilibre<small>le chrono s\'arrête</small></button>' : `<button class="p go" data-a="eqgo">${deb ? 'Reprendre' : 'Démarrer'}<small>${deb ? 'une fois la position retrouvée' : "quand l'assistant est lâché"}</small></button>`}${regles(t)}
 <div class="q duo2"><button data-a="eqmoins" ${ess.n ? '' : 'disabled'}>Retirer une perte</button><button data-a="eredo" ${deb ? '' : 'disabled'}>Recommencer</button></div>${msg()}</div>`;
 }
 // Affichage des chronos (course et flamant)
@@ -378,20 +448,25 @@ function essTenir() {
   bip(c, c.currentTime + .02); bip(c, c.currentTime + .02 + n, 1175, .5); navigator.vibrate?.(60); e().textContent = `${va} ${n}`; e().classList.add('on');
   tenue = setInterval(() => { n--; if (e() && n > 0) { e().textContent = `${va} ${n}`; e().classList.add('on'); return; } clearInterval(tenue); navigator.vibrate?.([80, 60, 80]); if (e()) { e().textContent = ok; setTimeout(() => { if (e()?.textContent === ok) { e().textContent = 'Chrono 3 s'; e().classList.remove('on'); } }, 1500); } setTimeout(() => c.close(), 900); }, 1000);
 }
-async function essSave() {   // remplace le résultat de ce passage par le meilleur essai du moment
+async function essSave(neuf) {   // remplace le résultat de ce passage par le meilleur essai du moment
   const t = test(ess.id), p = jumper(), b = score(t, ess.t), o = p.res.find(r => r.id === ess.rid), n = nuls(), k = p.code + t.id;
-  if (b !== null) { await addResult(p, t, b, true, view() === 'team' ? 'team' : 'individuel', [...ess.t]); ess.rid = last(p, t.id).id; } else ess.rid = null;
+  if (b !== null) { await addResult(p, t, b, true, view() === 'team' ? 'team' : 'individuel', [...ess.t], o, !neuf); ess.rid = last(p, t.id).id; } else ess.rid = null;
   if (o) await delResult(p, o);
   if (b === null && ess.t.some(x => x !== null)) n[k] = { t: ess.t, at: Date.now() }; else delete n[k];
   ls.set('cp-nuls', Object.keys(n).length ? JSON.stringify(n) : '');
 }
-async function essSet(i, x, v) { const old = [...ess.t]; ess.t[i] = x; try { await essSave(); ess.v = v; ess.t0 = 0; note = ''; } catch (e) { ess.t = old; throw e; } }
+async function essSet(i, x, v) { const old = [...ess.t]; ess.t[i] = x; try { await essSave(typeof x === 'number'); ess.v = v; ess.t0 = 0; note = ''; } catch (e) { ess.t = old; throw e; } }
 const essPut = async x => { await essSet(ess.t.indexOf(null), x, null); navigator.vibrate?.(25); };
 document.addEventListener('pointerdown', e => { if (ess && e.target.closest('#pi:not(.fixe)')) { pisteX(e); $('#pi').setPointerCapture?.(e.pointerId); } });
 document.addEventListener('pointermove', e => { if (ess && e.buttons && e.target.closest('#pi:not(.fixe)')) pisteX(e); });
 function pisteX(e) { const b = $('#pi').getBoundingClientRect(), C = MES[ess.id], x = C.min + Math.min(1, Math.max(0, (e.clientX - b.left) / b.width)) * (C.max - C.min); ess.v = +Math.max(C.bas, Math.round(x / C.pas) * C.pas).toFixed(2); essShow(); }
-const help = t => `<div class="veil" data-a="aide"></div><div class="aide" role="dialog" aria-label="Consignes"><button data-a="aide">Fermer</button><h2>${esc(t.n)}</h2>${t.but ? `<p class="but">${esc(t.but)}</p>` : ''}${rich(t.cons || "Les consignes de ce test restent à écrire dans l'appli Prof, onglet Tests.")}${t.stop ? `<h3>Fin du test</h3>${rich(t.stop)}` : ''}${figs(t)}</div>`;
-const head = t => `<div class="ht"><h3>${esc(t.n)}</h3><button class="i" data-a="aide" aria-label="Consignes">i</button></div>`;
+const help = t => `<div class="veil" data-a="aide"></div><div class="aide" role="dialog" aria-label="Consignes"><button data-a="aide">Fermer</button><h2>${esc(t.n)}</h2>${t.but ? `<p class="but">${esc(t.but)}</p>` : ''}${rich(t.cons || "Les consignes de ce test restent à écrire dans l'appli Prof, onglet Tests.")}${figs(t)}</div>`;
+// Consignes rappelées avant le premier essai de chaque participant ; les règles de validation sont sous le bouton de validation
+let lire = null;   // { a : action à lancer ensuite, v : participant }
+const aLire = (a, v) => { const t = a === 'rgo' ? test('nav') : test(cur); if (!t.cons || lire?.lu) return false; lire = { a, v }; aide = false; scrollTo(0, 0); return true; };
+const lireView = () => { const t = lire.a === 'rgo' ? test('nav') : test(cur), p = lire.v ? mates.find(x => x.code === lire.v) : me; return `<div class="live lire"><div class="lt"><b>N° ${esc(p.num)}</b><button data-a="lnon" class="x">Fermer</button></div><h2>${esc(t.n)}</h2>${t.but ? `<p class="but obj">${esc(t.but)}</p>` : ''}<h3>Consignes</h3>${rich(t.cons)}${figs(t)}<div class="bas"><button class="p go" data-a="loui">J'ai lu les consignes<small>passer au test</small></button></div></div>`; };
+const regles = t => t.stop ? `<div class="regl"><b>Règles de validation</b>${rich(t.stop)}</div>` : '';
+const head = t => `<div class="ht"><h3>${esc(t.n)}</h3><button class="i" data-a="aide" aria-label="Consignes">i</button></div>${t.but ? `<p class="but obj">${esc(t.but)}</p>` : ''}`;
 const NAMES = { nav: 'Navette', saut: 'Saut', grip: 'Handgrip', smbt: 'Médecine-ball', v30: '30 mètres', terrain: '3/4 de terrain', sit: 'Souplesse', fla: 'Flamant' };
 const msg = () => `<p class="msg" role="status">${esc(note)}</p>`;
 function strip(t, vs, m) {                         // m : undefined = vue Prof, null = pas de résultat
@@ -413,7 +488,7 @@ function band(t, m) {
   const lo = d.q[0], hi = d.q[18], x = v => { const p = Math.max(0, Math.min(100, hi === lo ? 50 : (v - lo) / (hi - lo) * 100)); return t.low ? 100 - p : p; };
   const a = x(d.q[4]), b = x(d.q[14]), beat = m && d.q.filter(q => t.low ? q > m.v : q < m.v).length * 5, L = t.low ? [hi, lo] : [lo, hi];
   const info = !m ? 'Test à passer' : !m.ok ? '<span class="off">Hors protocole</span>' : beat ? `Mieux qu'environ ${beat} % des ${who}` : `Parmi les 5 % de ${who} les plus en difficulté`;
-  const l = m?.ok && !t.dom && level(t, me.sex, m.v), niv = l && l[0] === l[1] ? `<br>Niveau ${l[0]} sur 5` : '';   // test hors bilan : niveau dès que ses seuils sont saisis
+  const l = m?.ok && !t.dom && level(t, me.sex, m.v, pop), niv = l && l[0] === l[1] ? `<br>Niveau ${l[0]} sur 5` : '';   // test hors bilan : niveau dès que ses seuils sont saisis
   return `<div class="strip"><div><b>${esc(t.n)}</b><small>${info}${niv}</small></div>
   <div><div class="ln"><u style="left:${Math.min(a, b)}%;width:${Math.abs(b - a)}%"></u><s style="left:${x(d.q[9])}%"></s>${m ? `<i class="me" style="left:${x(m.v)}%"></i>` : ''}</div><div class="ends"><span>${fmt(L[0], t)} ${u}</span><span>médiane ${fmt(d.q[9], t)} · ${d.n} résultats</span><span>${fmt(L[1], t)} ${u}</span></div></div>
   <div class="big">${m ? fmt(m.v, t) + ' ' + u : '–'}</div></div>`;
@@ -421,8 +496,8 @@ function band(t, m) {
 
 // ---- bilan individuel (modèle UFR STAPS Reims) ----
 // Niveau de 1 à 5 : [plus bas possible, plus haut possible]. Les deux diffèrent quand le seuil exact n'est pas encore renseigné.
-function level(t, sex, v) {
-  const L = t.lv?.[sex]; if (!L) return null; v = Math.round(v * 100) / 100;
+function level(t, sex, v, k = 'lv') {
+  const L = t[k]?.[sex]; if (!L) return null; v = Math.round(v * 100) / 100;
   const up = (a, b) => t.low ? a <= b : a >= b; let min = 1, max = 5;
   L.forEach((h, i) => {
     const yes = h.s != null ? up(v, h.s) : h.hi != null && up(v, h.hi), no = h.s != null ? !yes : !yes && h.lo != null && up(h.lo, v);
@@ -433,24 +508,29 @@ function level(t, sex, v) {
 // Profil, règle du fichier Recherche L3 : au moins 3 niveaux 4 ou 5, sinon au moins 3 niveaux 1 ou 2, sinon intermédiaire.
 const PROFILS = ['Majorité de 1 et de 2', 'Majorité de 3 et de 4', 'Majorité de 4 et de 5'];
 const profil = L => L.filter(x => x > 3).length >= 3 ? 2 : L.filter(x => x < 3).length >= 3 ? 0 : 1;
+const logo = '<img src="icons/individuel-512.png" alt="STAPS Fit" width="100" height="100">';
+// Population à laquelle le bilan compare la personne : à chacune son barème (lvs : STAPS, établi sur la base ; lv : population générale, fichier Recherche L3)
+const POPS = [['lvs', 'Population STAPS'], ['lv', 'Population générale']]; let pop = ls.get('cp-pop') === 'lv' ? 'lv' : 'lvs';
+const popChoix = () => `<div class="pop" role="group" aria-label="Population de comparaison">${POPS.map(([k, l]) => `<button data-a="pop" data-v="${k}" aria-pressed="${pop === k}">${l}</button>`).join('')}</div>`;
 function sheet(p, group) {
-  const C = DOMS.map(d => { const t = tests.find(x => x.dom === d), m = t && last(p, t.id); return { d, t, m, l: m && m.ok && p.sex ? level(t, p.sex, m.v) : null }; });
+  const C = DOMS.map(d => { const t = tests.find(x => x.dom === d), m = t && last(p, t.id); return { d, t, m, l: m && m.ok && p.sex ? level(t, p.sex, m.v, pop) : null }; });
   const all = C.every(c => c.l), lo = all && profil(C.map(c => c.l[0])), pr = all && lo === profil(C.map(c => c.l[1])) ? lo : -1;
   const pt = (i, k) => { const a = Math.PI / 3 * i - Math.PI / 2; return [(200 + Math.cos(a) * k * 27).toFixed(1), (172 + Math.sin(a) * k * 27).toFixed(1)]; };
   const ring = k => DOMS.map((_, i) => pt(i, k).join()).join(' '), on = C.map((c, i) => c.l && pt(i, c.l[0])), lab = [[200, 24, 'middle'], [326, 98, 'start'], [326, 256, 'start'], [200, 330, 'middle'], [74, 256, 'end'], [74, 98, 'end']];
   const txt = l => l[0] === l[1] ? l[0] : l[1] - l[0] === 1 ? `${l[0]} ou ${l[1]}` : `${l[0]} à ${l[1]}`;
-  const why = !p.sex ? 'Précisez le sexe pour obtenir les niveaux.' : C.some(c => c.m && !c.m.ok) ? 'Un résultat hors protocole ne reçoit pas de niveau.' : C.some(c => !c.m) ? 'Le profil de forme apparaît quand les six tests sont passés.' : C.some(c => c.l && c.l[0] !== c.l[1]) ? 'Entre deux niveaux possibles, le radar retient le plus bas en attendant le seuil exact.' : '';
-  return `<article class="bil"><div class="bt"><img src="icons/actif.png" alt="Actif" width="215" height="105"><h2>Mon Bilan<br><span>Condition Physique</span></h2></div>
-<table class="id"><tr><th>Nom Prénom</th><td><span class="hand">${esc([p.id?.nom, p.id?.prenom].filter(Boolean).join(' '))}</span><small>${p.ident ? esc(p.ident) : `Participant n° ${esc(p.num)}`}</small></td></tr><tr><th>Groupe</th><td>${esc(group)}</td></tr></table>
-<div class="scroll"><table class="bg"><thead><tr><td></td>${C.map(c => `<th>${c.d}</th>`).join('')}</tr></thead><tbody><tr><td></td>${C.map(c => `<td>${esc(c.t ? c.t.short || c.t.n : '–')}</td>`).join('')}</tr>
-<tr><th>Résultats aux tests</th>${C.map(c => `<td>${c.m ? `<b>${fmt(c.m.v, c.t)}</b> ${esc(unit(c.t, c.m.v))}${c.m.ok ? '' : '<br><span class="off">Hors protocole</span>'}` : '–'}</td>`).join('')}</tr>
-<tr><th>Niveaux (1 à 5)</th>${C.map(c => `<td class="nv">${c.l ? txt(c.l) : '–'}</td>`).join('')}</tr></tbody></table></div>
-<svg class="rad" viewBox="0 0 400 345" role="img" aria-label="Radar des niveaux : ${C.map(c => `${c.d} ${c.l ? txt(c.l) : 'sans niveau'}`).join(', ')}">
-${[1, 2, 3, 4, 5].map(k => `<polygon points="${ring(k)}" class="g${k}"/>`).join('')}${DOMS.map((_, i) => `<line x1="200" y1="172" x2="${pt(i, 5)[0]}" y2="${pt(i, 5)[1]}"/>`).join('')}
-${on.filter(Boolean).length > 2 ? `<polygon class="me" points="${on.filter(Boolean).map(q => q.join()).join(' ')}"/>` : ''}${on.map((q, i) => q ? `<circle cx="${q[0]}" cy="${q[1]}" r="5" class="${C[i].l[0] === C[i].l[1] ? '' : 'mb'}"/>` : '').join('')}
-${[0, 1, 2, 3, 4, 5].map(k => `<text class="k" x="194" y="${176 - k * 27}" text-anchor="end">${k}</text>`).join('')}${DOMS.map((d, i) => `<text x="${lab[i][0]}" y="${lab[i][1]}" text-anchor="${lab[i][2]}">${d}</text>`).join('')}</svg>
-<div class="pf"><h3>Profil de Forme</h3><table><tr>${PROFILS.map((x, i) => `<td class="${i === pr ? 'on' : ''}">${x}</td>`).join('')}</tr><tr>${PROFILS.map((_, i) => `<td class="${i === pr ? 'on' : ''}">${i === pr ? '✓' : ''}</td>`).join('')}</tr></table></div>
-${why ? `<p class="why">${why}</p>` : ''}<p class="ft">UFR STAPS Reims</p></article>`;
+  const why = pop === 'lvs' && !C.some(c => c.t?.lvs) ? "Le barème de la population STAPS n'est pas encore renseigné : pas de niveau pour cette comparaison." : !p.sex ? 'Précisez le sexe pour obtenir les niveaux.' : C.some(c => c.m && !c.m.ok) ? 'Un résultat hors protocole ne reçoit pas de niveau.' : C.some(c => !c.m) ? 'Le profil de forme apparaît quand les six tests sont passés.' : C.some(c => c.l && c.l[0] !== c.l[1]) ? 'Entre deux niveaux possibles, le radar retient le plus bas en attendant le seuil exact.' : '';
+  const nom = [p.id?.prenom, p.id?.nom].filter(Boolean).join(' '), code = p.ident || `Participant n° ${p.num}`;
+  // Échelle de 1 à 5 : pleine jusqu'au niveau atteint, claire quand le seuil exact manque encore
+  const ech = l => `<div class="nx" aria-hidden="true">${[1, 2, 3, 4, 5].map(k => `<i class="${l && k <= l[0] ? 'on' : l && k <= l[1] ? 'pe' : ''}"></i>`).join('')}</div>`;
+  return `<article class="bil"><header class="bt"><svg viewBox="0 0 700 220" preserveAspectRatio="xMaxYMid slice" aria-hidden="true"><path d="M0 20H430A190 190 0 0 1 620 210V400M0 58H430A152 152 0 0 1 582 210V400M0 96H430A114 114 0 0 1 544 210V400M0 134H430A76 76 0 0 1 506 210V400M0 -18H430A228 228 0 0 1 658 210V400"/></svg>
+<div>${popChoix()}<div class="bn"><p>Mon bilan, condition physique</p><h2>${esc(nom || code)}</h2><p>${esc([nom && code, group].filter(Boolean).join(', '))}</p></div></div>${logo}</header>
+<div class="bc"><div class="b2"><svg class="rad" viewBox="-14 0 428 345" role="img" aria-label="Radar des niveaux : ${C.map(c => `${c.d} ${c.l ? txt(c.l) : 'sans niveau'}`).join(', ')}">
+${[5, 4, 3, 2, 1].map(k => `<polygon points="${ring(k)}" class="g${k}"/>`).join('')}${DOMS.map((_, i) => `<line x1="200" y1="172" x2="${pt(i, 5)[0]}" y2="${pt(i, 5)[1]}"/>`).join('')}
+${on.filter(Boolean).length > 2 ? `<polygon class="me" points="${on.filter(Boolean).map(q => q.join()).join(' ')}"/>` : ''}${on.map((q, i) => q ? `<circle cx="${q[0]}" cy="${q[1]}" r="5.5" class="${C[i].l[0] === C[i].l[1] ? '' : 'mb'}"/>` : '').join('')}
+${[1, 2, 3, 4, 5].map(k => `<text class="k" x="194" y="${176 - k * 27}" text-anchor="end">${k}</text>`).join('')}${DOMS.map((d, i) => `<text x="${lab[i][0]}" y="${lab[i][1]}" text-anchor="${lab[i][2]}">${d}</text>`).join('')}</svg>
+<div class="pf"><h3>Profil de forme</h3><ul>${[2, 1, 0].map(i => `<li class="${i === pr ? 'on' : ''}">${PROFILS[i]}${i === pr ? '<span aria-label="votre profil">✓</span>' : ''}</li>`).join('')}</ul>${why ? `<p class="why">${why}</p>` : ''}</div></div>
+<h3>Résultats et niveaux</h3><ul class="bg">${C.map(c => `<li><div><b>${c.d}</b><small>${esc(c.t ? c.t.short || c.t.n : '–')}</small></div><div class="bv">${c.m ? `<b>${fmt(c.m.v, c.t)}</b> ${esc(unit(c.t, c.m.v))}` : '–'}</div>${ech(c.l)}<div class="nv">${c.l ? `${txt(c.l)}<small> sur 5</small>` : `<small>${c.m ? (c.m.ok ? 'Sans niveau' : '<span class="off">Hors protocole</span>') : 'À passer'}</small>`}</div></li>`).join('')}</ul>
+<p class="ft">UFR STAPS Reims</p></div></article>`;
 }
 
 // ---- écrans ----
@@ -470,10 +550,10 @@ ${me.sex ? '' : '<p>Sans le sexe, le bilan ne peut pas donner vos niveaux.</p>'}
     const t = test(cur), done = tests.filter(x => last(me, x.id)).length, r = last(me, t.id);
     return `<section><h2>Mes tests</h2><p>${done} test${done > 1 ? 's' : ''} sur ${tests.length} passé${done > 1 ? 's' : ''}.</p>
 <div class="cols"><div class="list">${tests.map(x => { const l = last(me, x.id); return `<button data-a="cur" data-v="${esc(x.id)}" aria-pressed="${x === t}"><span>${esc(x.n)}</span><small>${l ? fmt(l.v, x) + ' ' + esc(unit(x, l.v)) : 'à passer'}</small></button>`; }).join('')}</div>
-<div class="pan" id="fiche">${head(t)}${t.id === 'nav' && !manual ? `${record(me) ? `<p>Record : ${dist(record(me).tries[1])}, palier ${record(me).v}</p>` : ''}<button class="p go" data-a="rgo">Commencer le test</button><div class="row" style="margin-top:12px"><button data-a="man">Saisir à la main</button>${r ? '<button data-a="undo">Effacer mon dernier résultat</button>' : ''}</div>${msg()}</div></div></section>` : MES[t.id] && !manual ? `${r ? `<p>Dernier résultat : ${esc(mes(r.v, t))}</p>` : ''}<button class="p go" data-a="ego">${(n => n === t.tr ? (t.tr > 1 ? 'Revoir mes essais' : 'Revoir mon résultat') : n ? 'Continuer le test' : 'Commencer le test')(essais(me, t).filter(x => x !== null).length)}</button><div class="row" style="margin-top:12px"><button data-a="man">Saisir à la main</button>${r ? '<button data-a="undo">Effacer mon dernier résultat</button>' : ''}</div>${msg()}</div></div></section>` : `${chrono(t, true)}
+<div class="pan" id="fiche">${head(t)}${t.id === 'nav' && !manual ? `${record(me) ? `<p>Record personnel : ${dist(record(me).tries[1])}, palier ${record(me).v}</p>` : ''}<button class="p go" data-a="rgo">Commencer le test</button><div class="row" style="margin-top:12px"><button data-a="man">Saisir à la main</button>${r ? '<button data-a="undo">Effacer mon dernier résultat</button>' : ''}</div>${msg()}</div></div></section>` : MES[t.id] && !manual ? `${r ? `<p>Dernier résultat : ${esc(mes(r.v, t))}</p>` : ''}<button class="p go" data-a="ego">${(n => n === t.tr ? (t.tr > 1 ? 'Revoir mes essais' : 'Revoir mon résultat') : n ? 'Continuer le test' : 'Commencer le test')(essais(me, t).filter(x => x !== null).length)}</button><div class="row" style="margin-top:12px"><button data-a="man">Saisir à la main</button>${r ? '<button data-a="undo">Effacer mon dernier résultat</button>' : ''}</div>${msg()}</div></div></section>` : `${chrono(t, true)}
 <div class="f">${labels(t).map((l, i) => `<label>${l}${t.mode === 'loss' ? '' : ` (${esc(t.u)})`}<input id="try-${i}" data-try="${i}" autocomplete="off" value="${esc(draft[i] ?? '')}"></label>`).join('')}</div>
 <label class="c"><input type="checkbox" id="resp" ${draft.ok ? 'checked' : ''}><span>Protocole respecté</span></label>
-<div class="row"><button class="p" data-a="save">Enregistrer le résultat</button>${r ? '<button data-a="undo">Effacer mon dernier résultat</button>' : ''}</div>${msg()}</div></div></section>`}`;
+<div class="row"><button class="p" data-a="save">Enregistrer le résultat</button>${r ? '<button data-a="undo">Effacer mon dernier résultat</button>' : ''}</div>${msg()}${regles(t)}</div></div></section>`}`;
   },
   resultats() {
     const N = Object.fromEntries(tests.map(t => [t.id, t])), H = me.res.filter(r => N[r.test]).sort((a, b) => b.at - a.at);
@@ -496,7 +576,7 @@ const ICO = {
   base: '<ellipse cx="12" cy="5.5" rx="8" ry="3"/><path d="M4 5.5v13c0 1.7 3.6 3 8 3s8-1.3 8-3v-13M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/>',
   reglages: '<path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.7"/><circle cx="8" cy="17" r="2.7"/>'
 };
-const ptabs = () => [['resultats', 'Résultats'], ['records', 'Records'], ['membres', 'Membres'], ['teams', 'Teams'], ['tests', 'Tests'], ['base', 'Base anonyme'], ['reglages', 'Paramètres']].map(([k, l]) => `<button data-a="tab" data-v="${k}" aria-pressed="${P.tab === k}" title="${l}"><svg viewBox="0 0 24 24" aria-hidden="true">${ICO[k]}</svg><span>${l}</span></button>`).join('');
+const ptabs = () => [['resultats', 'Résultats'], ['records', 'Records'], ['membres', 'Membres'], ['teams', 'Teams'], ['tests', 'Tests'], ['base', 'Base anonyme'], ['reglages', 'Paramètres']].map(([k, l]) => `<button data-a="tab" data-v="${k}" aria-pressed="${P.tab === k}" title="${l}"><svg viewBox="0 0 24 24" aria-hidden="true">${ICO[k]}</svg><span>${l}</span>${k === 'records' && db.teacher && attente().length ? `<i class="nb" aria-label="${attente().length} à valider">${attente().length}</i>` : ''}</button>`).join('');
 const V = {
   individuel() {
     if (!me) return gate('mon espace', 'c');
@@ -510,7 +590,7 @@ const V = {
     return `${nv}<section><h2>${esc(team.name)}</h2>
 <div class="at">${tests.map(x => `<button data-a="cur" data-v="${esc(x.id)}" class="${x === t ? 'p' : ''}" aria-pressed="${x === t}">${esc(NAMES[x.id] || x.n)}</button>`).join('')}</div>
 ${t.id === 'nav' && !manual ? `${head(t)}<p>Qui court ?</p><div class="who">${mates.map(p => { const o = last(p, 'nav'); return `<button data-a="rgo" data-v="${esc(p.code)}"><b>N° ${esc(p.num)}</b><small>${o ? `${fmt(o.v, t)} ${esc(unit(t, o.v))}${live(o) ? `, ${dist(o.tries[1])}` : ''}` : 'à passer'}</small></button>`; }).join('')}</div>${msg()}<button data-a="man">Saisir à la main</button></section>` : MES[t.id] && !manual ? `${head(t)}<p>${MES[t.id].qui}</p><div class="who">${mates.map(p => { const a = essais(p, t), b = score(t, a), o = last(p, t.id), n = a.filter(x => x !== null).length; return `<button data-a="ego" data-v="${esc(p.code)}"><b>N° ${esc(p.num)}</b><small>${b !== null ? esc(mes(b, t)) : n ? (n < t.tr ? 'en cours' : MES[t.id].vide.toLowerCase()) : o ? `${esc(mes(o.v, t))} le ${new Date(o.at).toLocaleDateString('fr-FR')}` : 'à passer'}</small>${t.tr > 1 ? `<span class="pts" role="img" aria-label="${n} essai${n > 1 ? 's' : ''} sur ${t.tr}">${a.map(x => `<i class="${x === null ? '' : x === 'N' ? 'nul' : 'on'}"></i>`).join('')}</span>` : ''}</button>`; }).join('')}</div>${msg()}<button data-a="man">Saisir à la main</button></section>` : `<div class="cols"><div class="pan">${head(t)}${chrono(t)}${t.mode === 'loss' ? `<div class="bar"><label>Participant<select id="who" data-d="who">${opt([['', 'Choisir'], ...mates.map(p => [String(p.num), 'N° ' + p.num])], String(draft.who ?? ''))}</select></label><button class="p" data-a="tloss">Enregistrer pour ce participant</button></div>` : ''}</div>
-<div><div class="scroll"><table class="tries"><thead><tr><th>N°</th>${labels(t).map(l => `<th>${l}</th>`).join('')}<th>Retenu (${esc(t.u)})</th><th>Protocole respecté</th></tr></thead><tbody>${mates.map((p, i) => { const r = recent(p, t.id), o = last(p, t.id), a = draft['r' + p.code] || (r ? spread(t, r) : []); return `<tr><td><b>${esc(p.num)}</b></td>${labels(t).map((l, j) => `<td><input id="p-${i}-${j}" data-p="${i}" aria-label="${l}, n° ${esc(p.num)}" autocomplete="off" value="${esc(a[j] ?? '')}"></td>`).join('')}<td>${o ? `<b>${fmt(o.v, t)}</b>${r ? '' : `<br><small>le ${new Date(o.at).toLocaleDateString('fr-FR')}</small>`}` : '–'}</td><td><input type="checkbox" id="k-${i}" data-k="${i}" aria-label="Protocole respecté, n° ${esc(p.num)}" ${r?.ok ? 'checked' : ''} ${r ? '' : 'disabled'}></td></tr>`; }).join('')}</tbody></table></div>${msg()}</div></div></section>`}
+<div><div class="scroll"><table class="tries"><thead><tr><th>N°</th>${labels(t).map(l => `<th>${l}</th>`).join('')}<th>Retenu (${esc(t.u)})</th><th>Protocole respecté</th></tr></thead><tbody>${mates.map((p, i) => { const r = recent(p, t.id), o = last(p, t.id), a = draft['r' + p.code] || (r ? spread(t, r) : []); return `<tr><td><b>${esc(p.num)}</b></td>${labels(t).map((l, j) => `<td><input id="p-${i}-${j}" data-p="${i}" aria-label="${l}, n° ${esc(p.num)}" autocomplete="off" value="${esc(a[j] ?? '')}"></td>`).join('')}<td>${o ? `<b>${fmt(o.v, t)}</b>${r ? '' : `<br><small>le ${new Date(o.at).toLocaleDateString('fr-FR')}</small>`}` : '–'}</td><td><input type="checkbox" id="k-${i}" data-k="${i}" aria-label="Protocole respecté, n° ${esc(p.num)}" ${r?.ok ? 'checked' : ''} ${r ? '' : 'disabled'}></td></tr>`; }).join('')}</tbody></table></div>${msg()}${regles(t)}</div></div></section>`}
 <section><h2>Avancement de la Team</h2>${matrix(mates)}</section>${install()}`;
   },
   prof() {
@@ -524,8 +604,9 @@ const sure = (k, l, ask) => `<button class="x" data-a="${k[0]}" data-v="${esc(k[
 // Aide pour établir un barème : résultats collectés et valeurs qui les partagent en cinq parts égales
 const collected = t => { const rows = baseRows().filter(r => r.t === t.id); return `<ul>${['F', 'H'].map(s => { const a = rows.filter(r => r.s === s).map(r => r.v).sort((p, q) => p - q), n = a.length;
   return `<li><b>${s === 'F' ? 'Femmes' : 'Hommes'}</b> : ${n} résultat${n > 1 ? 's' : ''} collecté${n > 1 ? 's' : ''}${n < MIN_REF ? `, repères affichés à partir de ${MIN_REF}` : `. Cinq parts égales : ${[.2, .4, .6, .8].map(k => fmt(quant(a, t.low ? 1 - k : k), t)).join(' ; ')} ${esc(t.u)}`}</li>`; }).join('')}</ul>`; };
+const champ = (t, k, l, aide) => `<label class="ch"><b>${l}</b>${aide ? `<small>${aide}</small>` : ''}<textarea id="t-${k}" data-t="${k}">${esc(t[k])}</textarea></label>`;
 const PV = {
-  records: () => recView(recTop(recRows(true))),
+  records: () => attenteView() + recView(recTop(recRows(true))),
   resultats() {
     const g = inGroup(), all = g.flatMap(p => tests.map(t => last(p, t.id)).filter(Boolean)), tot = g.length * tests.length;
     return `<section><h2>Résultats du groupe</h2><div class="kp"><div><div class="big">${g.length}</div>participants</div><div><div class="big">${tot ? Math.round(all.length / tot * 100) : 0} %</div>des tests passés</div><div><div class="big">${all.filter(r => !r.ok).length}</div>hors protocole</div></div>
@@ -552,11 +633,12 @@ ${L.map(t => `<div class="pan" style="margin-bottom:14px"><h3>${esc(t.name)}</h3
   },
   tests() {
     const t = test(P.ed || cur); if (!t) return `<section><h2>Catalogue des tests</h2><p>La base est vide.</p><button class="p" data-a="init">Créer les huit tests de départ</button>${msg()}</section>`;
-    return `<section><h2>Catalogue des tests</h2><p>Les fiches de poste complètes : consignes, rôles, organisation et matériel. Les participants n'ont que les consignes, derrière le bouton « i ».</p>
+    return `<section><h2>Catalogue des tests</h2><p>Les fiches de poste complètes : consignes, rôles, organisation et matériel. Les participants voient l'objectif, les consignes et les règles de validation.</p>
 <div class="cols"><div><div class="list">${tests.map(x => { return `<button data-a="ed" data-v="${esc(x.id)}" aria-pressed="${x === t}"><span>${esc(x.n)}</span><small>${x.cons ? 'fiche prête' : 'à compléter'}</small></button>`; }).join('')}</div><p><button data-a="newtest">Ajouter un test</button></p>${msg()}</div>
-<div class="pan">${P.edit ? '' : `<h3>${esc(t.n)}</h3>${t.id === 'nav' ? '<button class="p go" data-a="sopen" style="margin:4px 0 18px">Ouvrir la bande-son</button>' : ''}${proto(t)}`}<div class="row" style="margin-bottom:14px"><button data-a="edit">${P.edit ? 'Revenir à la fiche' : 'Modifier la fiche et le barème'}</button></div>${P.edit ? `<p>Une ligne qui commence par « • » devient un point de liste.</p><div class="f"><label>Nom du test<input id="t-n" data-t="n" value="${esc(t.n)}"></label><label>Unité<input id="t-u" data-t="u" value="${esc(t.u)}"></label><label>Nombre d'essais<select id="t-tr" data-t="tr">${opt(['1', '2', '3', ...(t.tr > 3 ? [String(t.tr)] : [])], String(t.tr))}</select></label><label>Meilleur résultat<select id="t-low" data-t="low">${opt([['', 'Le plus élevé'], ['1', 'Le plus bas']], t.low ? '1' : '')}</select></label><label>Place dans le bilan<select id="t-dom" data-t="dom">${opt([['', 'Hors bilan'], ...DOMS.map(d => [d, d])], t.dom || '')}</select></label></div>
-<h3 style="margin-top:18px">Seuils des niveaux</h3><p>${t.low ? 'Temps ou score maximal' : 'Valeur minimale'} pour atteindre chaque niveau. ${window.CP_LEVELS?.[t.id] ? 'Barème repris de votre fichier Recherche L3, modifiable ici.' : 'Ce test n\'a pas de barème de départ : saisissez vos seuils quand vous aurez collecté assez de résultats.'}</p>${window.CP_LEVELS?.[t.id] ? '' : collected(t)}${['F', 'H'].map(x => `<div class="f lv"><b>${x === 'F' ? 'Femmes' : 'Hommes'}</b>${[0, 1, 2, 3].map(i => { const h = t.lv?.[x]?.[i] || {}, z = v => fmt(v, t); return `<label>Niveau ${i + 2}<input id="lv-${x}${i}" data-lv="${x}${i}" autocomplete="off" value="${h.s != null ? esc(String(h.s).replace('.', ',')) : ''}" placeholder="${h.lo != null && h.hi != null ? `${z(h.lo)} à ${z(h.hi)}` : h.hi != null ? `${t.low ? '≥' : '≤'} ${z(h.hi)}` : h.lo != null ? `${t.low ? '<' : '>'} ${z(h.lo)}` : 'à saisir'}"></label>`; }).join('')}</div>`).join('')}
-${PF.map(([k, l]) => `<label style="display:block;margin-top:12px;font-weight:500">${l}<textarea id="t-${k}" data-t="${k}">${esc(t[k])}</textarea></label>`).join('')}<div class="row" style="margin-top:14px">${sure(['rmtest', t.id], 'Retirer ce test', 'Confirmer le retrait')}</div>` : ''}</div></div></section>`;
+<div class="pan">${P.edit ? '' : `<h3>${esc(t.n)}</h3>${t.id === 'nav' ? '<button class="p go" data-a="sopen" style="margin:4px 0 18px">Ouvrir la bande-son</button>' : ''}${proto(t)}`}<div class="row" style="margin-bottom:14px"><button data-a="edit">${P.edit ? 'Revenir à la fiche' : 'Modifier la fiche et le barème'}</button></div>${P.edit ? `<p>Chaque texte s'enregistre quand vous quittez son champ. Une ligne qui commence par « • » devient un point de liste.</p><div class="f"><label>Nom du test<input id="t-n" data-t="n" value="${esc(t.n)}"></label><label>Unité<input id="t-u" data-t="u" value="${esc(t.u)}"></label><label>Nombre d'essais<select id="t-tr" data-t="tr">${opt(['1', '2', '3', ...(t.tr > 3 ? [String(t.tr)] : [])], String(t.tr))}</select></label><label>Meilleur résultat<select id="t-low" data-t="low">${opt([['', 'Le plus élevé'], ['1', 'Le plus bas']], t.low ? '1' : '')}</select></label><label>Place dans le bilan<select id="t-dom" data-t="dom">${opt([['', 'Hors bilan'], ...DOMS.map(d => [d, d])], t.dom || '')}</select></label></div>
+<h3 style="margin-top:18px">Seuils des niveaux</h3>${popChoix()}<p>${t.low ? 'Temps ou score maximal' : 'Valeur minimale'} pour atteindre chaque niveau. ${pop === 'lvs' ? 'Barème de la population STAPS, provisoire : calculé sur la base L3 2025, en cinq parts à peu près égales.' : window.CP_LEVELS?.[t.id] ? 'Barème de la population générale, repris de votre fichier Recherche L3, modifiable ici.' : 'Ce test n\'a pas de barème de départ : saisissez vos seuils quand vous aurez collecté assez de résultats.'}</p>${pop === 'lvs' ? collected(t) : ''}${['F', 'H'].map(x => `<div class="f lv"><b>${x === 'F' ? 'Femmes' : 'Hommes'}</b>${[0, 1, 2, 3].map(i => { const h = t[pop]?.[x]?.[i] || {}, z = v => fmt(v, t); return `<label>Niveau ${i + 2}<input id="lv-${x}${i}" data-lv="${x}${i}" autocomplete="off" value="${h.s != null ? esc(String(h.s).replace('.', ',')) : ''}" placeholder="${h.lo != null && h.hi != null ? `${z(h.lo)} à ${z(h.hi)}` : h.hi != null ? `${t.low ? '≥' : '≤'} ${z(h.hi)}` : h.lo != null ? `${t.low ? '<' : '>'} ${z(h.lo)}` : 'à saisir'}"></label>`; }).join('')}</div>`).join('')}
+<h3 style="margin-top:22px">Ce que voient les participants</h3>${champ(t, 'but', 'Objectif', 'Sous le nom du test, au moment de le choisir.')}${champ(t, 'cons', 'Consignes', "Après « Commencer le test », et derrière le bouton « i ».")}${champ(t, 'stop', 'Règles de validation', 'Sous le bouton de validation, pendant le test.')}
+<h3 style="margin-top:22px">Reste de la fiche, visible seulement ici</h3>${PF.filter(([k]) => !['but', 'cons', 'stop'].includes(k)).map(([k, l]) => champ(t, k, l)).join('')}<div class="row" style="margin-top:14px">${sure(['rmtest', t.id], 'Retirer ce test', 'Confirmer le retrait')}</div>` : ''}</div></div></section>`;
   },
   base() {
     return `<section><h2>Base anonyme</h2><p>Tous les groupes réunis. Seuls les résultats conformes des participants ayant donné leur accord sont exportés, sans nom, numéro ni code, et dans un ordre mélangé.</p>
@@ -607,6 +689,19 @@ const wipe = async p => { if (p.id) await db.del('names/' + p.code); for (const 
 const swapTeams = async (a, b) => { for (const t of P.teams.filter(t => t.members.includes(a))) { t.members = b ? t.members.map(c => c === a ? b : c) : t.members.filter(c => c !== a); await db.patch('teams/' + t.id, { members: t.members }); await syncTeam(t); } };
 const go = (kind, c) => kind === 'c' ? loadMe(c) : loadTeam(c);
 const A = {
+  lnon() { lire = null; }, loui() { const { a, v } = lire; lire = { lu: true }; A[a](v); lire = null; },
+  pop(v) { pop = v; ls.set('cp-pop', v); },
+  alok() { confirmes.add(cleRec(alerte.p, alerte.t, alerte.v)); alerte = null; note = 'Record enregistré, à valider par votre enseignant.'; },
+  async alko() {
+    const { p, t, id } = alerte, r = p.res.find(x => x.id === id);
+    if (ess && MES[ess.id].vue !== 'equi') { const i = ess.t.indexOf(null); await essSet((i < 0 ? ess.t.length : i) - 1, 'N', null); note = 'Essai compté comme nul.'; }
+    else if (r) { await addResult(p, t, r.v, false, r.by, r.tries); if (ess) ess.rid = p.res.at(-1).id; await delResult(p, r); note = 'Résultat classé hors protocole.'; }
+    alerte = null;
+  },
+  tard() { P.tard = true; },
+  async aval(v) { const x = attente().find(y => cle(y) === v); if (!x) return; const d = Date.now(); await db.patch(`profiles/${v.replace('/', '/results/')}`, { val: d }); x.r.val = d; P.refus = null; await publish(); note = `Record de ${qui(x.p)} validé.`; },
+  async aref(v) { const x = attente().find(y => cle(y) === v); if (!x) return; await db.patch(`profiles/${v.replace('/', '/results/')}`, { ok: false }); x.r.ok = false; P.refus = { p: x.p, v }; await publish(); await publishRef(); note = ''; },
+  async arev() { const { p, v } = P.refus, r = p.res.find(y => y.id === v.split('/')[1]); P.refus = null; if (!r) return; await db.patch(`profiles/${v.replace('/', '/results/')}`, { ok: true }); r.ok = true; await publish(); await publishRef(); note = 'Refus annulé.'; },
   aide() { aide = !aide; }, man() { note = ''; manual = true; }, edit() { P.edit = !P.edit; },
   async sopen() { clear(); if (!mp3) mp3 = await idb(o => o.get('nav')).catch(() => null) || null; son = { n: 0, i: 0, m: 0 }; scrollTo(0, 0); },
   async smp3() { const au = new Audio(URL.createObjectURL(mp3)); try { await au.play(); } catch (e) { URL.revokeObjectURL(au.src); note = 'La lecture du MP3 a échoué sur cet appareil.'; return; } son = { au, n: 0, i: 0, m: 0 }; note = ''; awake(true); clearInterval(sonTimer); sonTimer = setInterval(sonLoop, 100); },
@@ -615,7 +710,7 @@ const A = {
   sgo() { const ctx = newCtx(), t0 = ctx.currentTime + 6; ctx.resume(); son = { ctx, t0, i: 0, n: 0, m: 0 }; note = ''; voix('Préparez-vous'); for (const k of [3, 2, 1]) bip(ctx, t0 - k, 660, .12); bip(ctx, t0, 1175, .6); awake(true); clearInterval(sonTimer); sonTimer = setInterval(sonLoop, 100); },
   async spause() { son.pause = !son.pause; if (son.au) await (son.pause ? son.au.pause() : son.au.play()); else await (son.pause ? son.ctx.suspend() : son.ctx.resume()); awake(!son.pause); },
   squit() { if (sonOn() && !son.fini && !confirmed('squit', '1')) return; sonStop(); clear(); },
-  ego(v) { clear(); const p = v ? mates.find(x => x.code === v) : me, t = test(cur); ess = { id: t.id, who: p.code, t: essais(p, t), v: null, rid: passage(p, t)?.id || null, t0: 0, el: 0, n: 0 }; scrollTo(0, 0); },
+  ego(v) { clear(); const p = v ? mates.find(x => x.code === v) : me, t = test(cur); if (essais(p, t).every(x => x === null) && aLire('ego', v)) return; ess = { id: t.id, who: p.code, t: essais(p, t), v: null, rid: passage(p, t)?.id || null, t0: 0, el: 0, n: 0 }; scrollTo(0, 0); },
   eadj(v) { if (ess.t0) return true; const C = MES[ess.id], t = test(ess.id), b = t.mode === 'hands' ? mains(t, ess.t)[ess.t.indexOf(null) % 2] : best(t, ess.t); ess.v = +Math.min(C.lim, Math.max(C.bas, ess.v === null ? b ?? C.base : ess.v + v * C.pas)).toFixed(2); essShow(); return true; },
   etenir() { essTenir(); return true; }, esign() { if (ess.v) { ess.v = -ess.v; essShow(); } return true; },
   echr() { if (ess.t0) { ess.v = +((performance.now() - ess.t0) / 1000).toFixed(2); ess.t0 = 0; awake(false); if (ess.v < MES[ess.id].bas) { ess.v = null; note = 'Temps trop court : relancez le chrono.'; } } else { ess.t0 = performance.now(); note = ''; awake(true); } navigator.vibrate?.(25); essChrono(); },
@@ -629,17 +724,17 @@ const A = {
   eqperte() { ess.el += performance.now() - ess.t0; ess.t0 = 0; ess.n++; navigator.vibrate?.(60); },
   eqmoins() { ess.n = Math.max(0, ess.n - 1); },
   async eqfix(v) { await essSet(0, Math.max(0, ess.t[0] + +v), null); },
-  rgo(v) { clear(); run = { who: v || me.code, t0: 0, end: 0, log: [], pal: 0, ok: true }; scrollTo(0, 0); },
+  rgo(v) { clear(); if (aLire('rgo', v)) return; run = { who: v || me.code, t0: 0, end: 0, log: [], pal: 0, ok: true }; scrollTo(0, 0); },
   rstart() { run.t0 = Date.now(); awake(true); keepRun(); runClock(); },
-  rar() { step(2); }, rone() { step(1); }, rlate() { step(0); }, rundo() { run.log.pop(); note = ''; keepRun(); },
+  rtr() { step(1); }, rlate() { const fin = enRetard(); step(0); if (fin) { A.rend(); note = 'Deux retards de suite : le test est terminé.'; } }, rundo() { run.log.pop(); note = ''; keepRun(); },
   rend() { run.end = Date.now(); run.pal = faits(runN()); note = ''; awake(false); keepRun(); runClock(); },
-  rback() { run.t0 += Date.now() - run.end; run.end = 0; awake(true); keepRun(); runClock(); },
+  rback() { note = ''; if (deuxRetards()) run.log.pop(); else run.t0 += Date.now() - run.end; run.end = 0; awake(true); keepRun(); runClock(); },
   radj(v) { run.pal = Math.max(0, Math.min(PAL.length - 1, run.pal + +v)); keepRun(); },
   async rsave() { const p = runner(), t = test('nav'), m = runN() * TRAJET; await addResult(p, t, run.pal, run.ok, APP === 'team' || (APP === 'demo' && view() === 'team') ? 'team' : 'individuel', [run.pal, m, Math.round(runMs() / 1000), run.log.filter(x => !x).length]); note = `N° ${p.num} : ${run.pal} ${unit(t, run.pal)}, ${dist(m)}, enregistré.`; run = null; keepRun(); },
   rquit() { if ((run.t0 || run.log.length) && !confirmed('rquit', '1')) return; awake(false); run = null; clear(); keepRun(); runClock(); },
   cur(v) { manual = false; clear(); cur = v; if (innerWidth <= 760) setTimeout(() => $('#fiche')?.scrollIntoView({ block: 'start' })); },   // sur téléphone, la fiche est sous la liste
   ttab(v) { clear(); ttab = v; scrollTo(0, 0); },
-  itab(v) { note = ''; itab = v; scrollTo(0, 0); }, cmp(v) { cmp = v; }, tab(v) { clear(); P.tab = v; P.qr = null; }, ed(v) { note = ''; P.ed = v; }, noqr() { P.qr = null; },
+  itab(v) { note = ''; itab = v; scrollTo(0, 0); }, cmp(v) { cmp = v; }, tab(v) { clear(); P.tab = v; P.qr = null; P.refus = null; }, ed(v) { note = ''; P.ed = v; }, noqr() { P.qr = null; },
   go() {
     note = ''; if (t0) { stop(); return; } t0 = performance.now(); const loss = test(cur).mode === 'loss';
     tick = setInterval(() => { if (loss && secs() >= LIMIT) { stop(); el = LIMIT * 1000; draft[0] = String(draft.loss || 0); note = 'Une minute écoulée : le test est terminé.'; draw(); return; } const c = $('#clk'); if (c) c.textContent = clock(); }, 100);
@@ -647,7 +742,7 @@ const A = {
   zero() { stop(); el = 0; if (draft.loss != null) { delete draft.loss; delete draft[0]; } },
   loss() { stop(); draft.loss = (draft.loss || 0) + 1; note = 'Chrono arrêté. Reprenez une fois la position « flamant » retrouvée.'; },
   unloss() { draft.loss = Math.max(0, (draft.loss || 0) - 1); if (el >= LIMIT * 1000) draft[0] = String(draft.loss); },
-  async tloss() { const p = mates.find(m => String(m.num) === String(draft.who)), t = test(cur); if (!p) { note = 'Choisissez le participant.'; return; } if (el < LIMIT * 1000) { note = "La minute n'est pas terminée."; return; } const r = recent(p, t.id), n = draft.loss || 0; await addResult(p, t, n, r ? r.ok : true, 'team', [n]); if (r) await delResult(p, r); clear(); note = `N° ${p.num} : ${n} perte${n > 1 ? 's' : ''} d'équilibre, enregistré.`; },
+  async tloss() { const p = mates.find(m => String(m.num) === String(draft.who)), t = test(cur); if (!p) { note = 'Choisissez le participant.'; return; } if (el < LIMIT * 1000) { note = "La minute n'est pas terminée."; return; } const r = recent(p, t.id), n = draft.loss || 0; await addResult(p, t, n, r ? r.ok : true, 'team', [n], r); if (r) await delResult(p, r); clear(); note = `N° ${p.num} : ${n} perte${n > 1 ? 's' : ''} d'équilibre, enregistré.`; },
   use() { stop(); const t = test(cur); let i = 0; while (i < labels(t).length - 1 && draft[i]) i++; draft[i] = secs().toFixed(t.dec).replace('.', ','); },
   async save() {
     const t = test(cur), c = compute(t, labels(t).map((_, i) => draft[i]));
@@ -660,7 +755,7 @@ const A = {
     await go(k, c); if (k === 'c' ? me : team) { note = ''; keep(k, c); } else note = 'Code inconnu ou renouvelé.';
   },
   async login() { note = 'Connexion…'; say(note); try { note = await db.login(field('#mail'), $('#pw').value) ? '' : 'Compte sans droit enseignant.'; } catch (e) { note = /auth\//.test(e.code) ? 'Adresse ou mot de passe incorrect, ou pas de réseau.' : errTxt(e); } if (db.teacher) await loadProf(); },
-  async logout() { await db.logout(); P.people = []; P.old = []; },
+  async logout() { suivi?.(); suivi = null; await db.logout(); P.people = []; P.old = []; },
   async refresh() { await loadTests(); await loadProf(); note = 'Données à jour.'; },
   async newgroup() { const n = field('#n-group').slice(0, 40); if (!n) { note = 'Donnez un nom au groupe.'; return; } const an = num(field('#n-an')); if (!Number.isInteger(an) || an < 2000 || an > 2100) { note = "Entrez l'année sur quatre chiffres."; return; } const id = code22(), g = { name: n, pub: code22(), at: Date.now(), an }; await db.set('groups/' + id, g); P.groups.push({ ...g, id }); P.gid = id; ls.set('cp-group', id); draft = {}; note = `Groupe « ${n} » créé.`; },
   async add1() {
@@ -717,9 +812,9 @@ document.addEventListener('change', e => {
     await publish(); });
   else if (d.m) later(async () => { me[d.m] = x.type === 'checkbox' ? x.checked : x.value; await db.patch('profiles/' + me.code, { [d.m]: me[d.m] }); });
   else if (d.lv) { const t = test(P.ed || cur), v = num(x.value), S = d.lv[0], i = +d.lv[1]; if (x.value.trim() && v === null) { say('Entrez un nombre.'); return; }
-    const L = JSON.parse(JSON.stringify(t.lv || {})); L[S] ??= [{}, {}, {}, {}]; if (v === null) delete L[S][i].s; else L[S][i].s = v;
+    const L = JSON.parse(JSON.stringify(t[pop] || {})); L[S] ??= [{}, {}, {}, {}]; if (v === null) delete L[S][i].s; else L[S][i].s = v;
     const e = L[S].map(h => h.s).filter(h => h != null); if (e.some((h, k) => k && (t.low ? h >= e[k - 1] : h <= e[k - 1]))) { say(`Seuil non enregistré : les seuils doivent ${t.low ? 'diminuer' : 'augmenter'} du niveau 2 au niveau 5.`); return; }
-    t.lv = L; db.patch('tests/' + t.id, { lv: L }); say('Seuil enregistré.'); }
+    t[pop] = L; db.patch('tests/' + t.id, { [pop]: L }); say('Seuil enregistré.'); }
   else if (d.t === 'dom') later(async () => { const t = test(P.ed || cur), o = tests.find(y => y !== t && x.value && y.dom === x.value); if (o) { o.dom = ''; await db.patch('tests/' + o.id, { dom: '' }); note = `« ${o.n} » ne figure plus dans le bilan.`; } t.dom = x.value; await db.patch('tests/' + t.id, { dom: t.dom }); });
   else if (d.t) { const t = test(P.ed || cur); t[d.t] = d.t === 'tr' ? +x.value : d.t === 'low' ? !!x.value : x.value.slice(0, 5000); db.patch('tests/' + t.id, { [d.t]: t[d.t] }); say('Enregistré.'); }
   else if (x.id === 'csvfile') { if (x.files[0]) later(() => importCsv(x.files[0])); }
@@ -729,16 +824,17 @@ document.addEventListener('change', e => {
     const r = recent(p, t.id), c = compute(t, raw), key = 'r' + p.code; delete draft[key];
     if (c.empty) { if (r) await delResult(p, r); note = `N° ${p.num} : résultat effacé.`; }
     else if (c.err) { draft[key] = raw; note = `N° ${p.num} : ${c.err[0].toLowerCase()}${c.err.slice(1)}`; }
-    else { await addResult(p, t, c.v, r ? r.ok : true, 'team', c.tries); if (r) await delResult(p, r); note = `N° ${p.num} : ${fmt(c.v, t)} ${unit(t, c.v)}, enregistré.`; } }); }
-  else if (d.k) later(async () => { const p = mates[d.k], t = test(cur), r = last(p, t.id); await addResult(p, t, r.v, x.checked, 'team', r.tries); await delResult(p, r); });
+    else { await addResult(p, t, c.v, r ? r.ok : true, 'team', c.tries, r); if (r) await delResult(p, r); note = `N° ${p.num} : ${fmt(c.v, t)} ${unit(t, c.v)}, enregistré.`; } }); }
+  else if (d.k) later(async () => { const p = mates[d.k], t = test(cur), r = last(p, t.id); await addResult(p, t, r.v, x.checked, 'team', r.tries, r); await delResult(p, r); });
 });
 
 const view = () => APP !== 'demo' ? APP : ['individuel', 'team', 'prof'].includes(location.hash.slice(1)) ? location.hash.slice(1) : 'individuel';
 function draw() {
   const f = document.activeElement?.id; if (run && (view() === 'prof' || !runner())) run = null;
-  if (son && view() !== 'prof') sonStop();
+  if (lire && (view() === 'prof' || (view() === 'team') !== !!lire.v || (lire.v && !mates.some(p => p.code === lire.v)))) lire = null;
+  if (son && view() !== 'prof') sonStop(); if (alerte && (view() === 'prof' || !(view() === 'team' ? mates : [me]).includes(alerte.p))) alerte = null;
   if (ess && (view() === 'prof' || !jumper())) ess = null;
-  document.body.classList.toggle('running', !!(run || son || ess)); $('#app').innerHTML = (son ? sonView() : run ? liveView() : ess ? essView() : V[view()]()) + (aide && view() !== 'prof' ? help(run ? test('nav') : test(cur)) : ''); if ($('#pnav')) $('#pnav').innerHTML = db.teacher ? ptabs() : '';
+  document.body.classList.toggle('running', !!(run || son || ess || lire)); $('#app').innerHTML = (son ? sonView() : run ? liveView() : ess ? essView() : lire ? lireView() : V[view()]()) + (aide && view() !== 'prof' ? help(run ? test('nav') : test(cur)) : '') + (alerte ? alerteView() : ''); profAlerte();
   document.querySelectorAll('header nav a').forEach(a => a.hash.slice(1) === view() ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'));
   if (f) document.getElementById(f)?.focus({ preventScroll: true });
 }

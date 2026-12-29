@@ -1,7 +1,7 @@
 // Réseau d'abord, copie locale si le réseau manque. Chaque appli s'enregistre avec sa propre portée.
 // À chaque dépôt : augmenter ce numéro et le « ?v= » des fichiers HTML, pour que la page et ses fichiers soient de la même version.
-const CACHE = 'cp-staps-17';
-const FILES = ['app.css', 'app.js', 'store.js', 'config.js', 'reference.js', 'fiches.js', 'fiches/nav-1.png', 'fiches/saut-1.png', 'fiches/saut-2.png', 'fiches/grip-1.png', 'fiches/smbt-1.png', 'fiches/v30-1.png', 'fiches/sit-1.png', 'fiches/sit-2.png', 'fiches/fla-1.png', 'fiches/fla-2.png', 'lib/qrcode.js', 'icons/actif.png', 'lib/firebase-app-compat.js', 'lib/firebase-auth-compat.js', 'lib/firebase-firestore-compat.js'];
+const CACHE = 'cp-staps-20';
+const FILES = ['app.css', 'app.js', 'store.js', 'config.js', 'reference.js', 'fiches.js', 'fiches/nav-1.png', 'fiches/saut-1.png', 'fiches/saut-2.png', 'fiches/grip-1.png', 'fiches/smbt-1.png', 'fiches/v30-1.png', 'fiches/sit-1.png', 'fiches/sit-2.png', 'fiches/fla-1.png', 'fiches/fla-2.png', 'lib/qrcode.js', 'icons/individuel-512.png', 'lib/firebase-app-compat.js', 'lib/firebase-auth-compat.js', 'lib/firebase-firestore-compat.js'];
 self.addEventListener('install', e => {
   const page = new URL(self.registration.scope).pathname.split('/').pop();
   e.waitUntil(caches.open(CACHE).then(c => c.addAll((page ? [page, ...FILES] : FILES).map(f => new Request(f, { cache: 'no-cache' })))).then(() => self.skipWaiting()));

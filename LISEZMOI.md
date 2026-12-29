@@ -32,3 +32,9 @@ Même principe que STAPS Polar : des pages sur GitHub Pages et une base Firebase
 ## Données
 
 L'enseignant peut saisir les noms et prénoms dans Membres. Ils sont rangés à part (collection « names »), lisibles par lui et par le participant concerné, et n'entrent jamais dans la base anonyme ni dans l'export. Un nom ne s'affiche dans les records des autres applis que si le participant l'accepte dans Profil. Dès que des noms sont saisis, les données du groupe ne sont plus anonymes mais nominatives : informez les participants et supprimez-les quand elles ne servent plus. Le code lisible (G2F2025E1) identifie un participant sans donner accès à ses données ; seul le QR, secret, ouvre son appli.
+
+## Barèmes et records
+
+Le bilan propose deux populations. « Population générale » : barème du fichier Recherche L3. « Population STAPS » : barème provisoire calculé sur la base L3 2025 en cinq parts à peu près égales (fichier `reference.js`), modifiable dans Prof > Tests.
+
+Un résultat qui prend la place d'un autre sur le podium attend la validation de l'enseignant dans Prof > Records avant d'apparaître dans les autres applis.

@@ -4,8 +4,8 @@ window.CP_FICHES = {
   nav: { tr: 1, u: 'paliers', but: "Faire le plus grand nombre d'allers-retours possible entre les deux lignes de plots.",
     roles: "Rotation : coureur, puis juge trajet, puis secrétaire.",
     place: "Deux lignes de plots espacées de 20 mètres. Les plots rouges indiquent le retard maximal autorisé.",
-    cons: "• Augmentez votre vitesse petit à petit grâce au signal sonore. À chaque bip, vous devez arriver au niveau des lignes de plots.\n• Il ne faut arriver ni trop longtemps avant le bip, ni trop longtemps après le bip, pour valider chaque aller-retour.",
-    stop: "Le test s'arrête quand vous n'arrivez plus à aller aussi vite que les bips (2 retards consécutifs).",
+    cons: "• Augmentez votre vitesse petit à petit grâce au signal sonore. À chaque bip, vous devez arriver au niveau des lignes de plots.",
+    stop: "• Il ne faut arriver ni trop longtemps avant le bip, ni trop longtemps après le bip, pour valider chaque trajet.\n• Le test s'arrête quand vous n'arrivez plus à aller aussi vite que les bips (2 retards consécutifs).",
     rem: "Valider le palier uniquement si le coureur est en train de courir au moment de l'annonce audio. Palier 1 à 8,5 km/h, puis 0,5 km/h de plus à chaque palier.",
     imgs: [{ u: 'fiches/nav-1.png', a: 'Couloir de 20 mètres : coureur et secrétaire au départ, juge trajet en face' }] },
   saut: { tr: 3, but: 'Sauter pour aller le plus loin possible.',
@@ -40,3 +40,6 @@ window.CP_FICHES = {
     rem: "Le chronomètre reprend après remise en position « flamant ».",
     imgs: [{ u: 'fiches/fla-2.png', a: 'Position « flamant » sur la poutre' }, { u: 'fiches/fla-1.png', a: 'Assistant position et chronomètre placés face au flamant' }] }
 };
+
+// Textes de départ de la navette avant la séparation des règles de validation : remplacés à la lecture s'ils n'ont pas été modifiés
+window.CP_ANCIEN = {"cons":"• Augmentez votre vitesse petit à petit grâce au signal sonore. À chaque bip, vous devez arriver au niveau des lignes de plots.\n• Il ne faut arriver ni trop longtemps avant le bip, ni trop longtemps après le bip, pour valider chaque aller-retour.","stop":"Le test s'arrête quand vous n'arrivez plus à aller aussi vite que les bips (2 retards consécutifs)."};
