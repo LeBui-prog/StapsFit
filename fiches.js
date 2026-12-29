@@ -13,7 +13,7 @@ window.CP_FICHES = {
     cons: "• Positionnez-vous juste derrière la ligne, pieds au même niveau, écartés de la largeur des épaules.\n• Pliez les jambes et sautez pour décoller et atterrir pieds joints, en vous aidant des bras (mouvement de balancier).",
     stop: 'Le sauteur reste immobile à la réception et ne touche pas le sol avec ses mains.',
     rem: "La mesure du saut s'effectue entre la ligne et l'arrière du talon le plus proche de cette ligne.",
-    imgs: [{ u: 'fiches/saut-2.png', a: 'Distance retenue : de la ligne de départ au talon le plus proche' }, { u: 'fiches/saut-1.png', a: 'Sauteur derrière la ligne, juge appel à sa hauteur, secrétaire sur le côté' }] },
+    imgs: [{ u: 'fiches/saut-2.png', a: 'Distance retenue : de la ligne de départ au talon le plus proche' }] },
   grip: { tr: 4, mode: 'hands', but: 'Serrer le dynamomètre le plus fort possible.',
     roles: "• Athlète : s'engage pour réaliser la meilleure performance possible au regard de ses capacités.\n• Juge position : s'assure que la performance est réalisée dans le respect des consignes.\n• Secrétaire : note la performance.",
     cons: "• Tenez-vous debout, pieds écartés de la largeur du bassin, et restez bien droit.\n• Tenez le dynamomètre dans la main, bras tendu le long du corps, paume de main orientée vers vous.\n• Le dynamomètre ne doit pas être en contact avec le corps.\n• Alternez les bras à chaque essai en commençant par la main dominante.\n• Tenez 3 secondes au maximum en conservant la position initiale.",
@@ -32,13 +32,13 @@ window.CP_FICHES = {
     roles: 'Rotation : athlète, puis juge position, puis secrétaire.',
     cons: "• Asseyez-vous sur le sol, sans chaussures, plantes de pieds collées contre la boîte, jambes tendues (les deux genoux doivent être verrouillés et collés au sol).\n• Paumes de mains vers le bas, les mains l'une sur l'autre.\n• Réalisez le mouvement sans à-coups.\n• Maintenez la position maximale 2 à 3 secondes.",
     rem: "La valeur correspondant à l'emplacement des pieds est 0. Les valeurs les plus proches de l'athlète sont négatives, les plus éloignées sont positives.",
-    imgs: [{ u: 'fiches/sit-2.png', a: "Zéro au niveau des pieds, valeurs négatives côté athlète, positives au-delà" }, { u: 'fiches/sit-1.png', a: "Juge position et secrétaire placés à côté de l'athlète" }] },
+    imgs: [{ u: 'fiches/sit-2.png', a: "Zéro au niveau des pieds, valeurs négatives côté athlète, positives au-delà" }] },
   fla: { tr: 1, u: 'pertes', mode: 'loss', but: "Tenir en équilibre sur la poutre avec le moins d'interruptions possible en 1 minute.",
     roles: 'Rotation : flamant, puis assistant position, puis chronomètre.',
     cons: "• Sans chaussures, placez un pied sur la poutre, une main en appui sur l'assistant de position, et saisissez votre pied avec la main : c'est la position « flamant ».\n• Le chronomètre démarre lorsque vous lâchez l'assistant de position.",
     stop: "À chaque perte d'équilibre (pied qui touche le sol ou main qui laisse échapper le pied), le chronomètre est arrêté.",
     rem: "Le chronomètre reprend après remise en position « flamant ».",
-    imgs: [{ u: 'fiches/fla-2.png', a: 'Position « flamant » sur la poutre' }, { u: 'fiches/fla-1.png', a: 'Assistant position et chronomètre placés face au flamant' }] }
+    imgs: [{ u: 'fiches/fla-2.png', a: 'Position « flamant » sur la poutre' }] }
 };
 
 // Textes de départ de la navette avant la séparation des règles de validation : remplacés à la lecture s'ils n'ont pas été modifiés

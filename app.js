@@ -246,7 +246,9 @@ const card = (title, sub, kind, c, screen) => { const l = link(kind, c); return 
 
 // ---- blocs communs ----
 const rich = x => esc(x).split('\n').reduce((o, l) => { if (/^\s*[•-] /.test(l)) (Array.isArray(o.at(-1)) ? o.at(-1) : (o.push([]), o.at(-1))).push(l.replace(/^\s*[•-] /, '')); else if (l.trim()) o.push(l); return o; }, []).map(x => Array.isArray(x) ? `<ul>${x.map(l => `<li>${l}</li>`).join('')}</ul>` : `<p>${x}</p>`).join('');
-const figs = t => (t.imgs || []).length ? `<div class="figs">${t.imgs.filter(({ u }) => /^fiches\/[\w-]+\.png$/.test(u)).map(({ u, a }) => `<figure><img src="${u}" alt="${esc(a)}" loading="lazy"><figcaption>${esc(a)}</figcaption></figure>`).join('')}</div>` : '';
+// Schémas retirés à la demande de l'enseignant, encore cités par les tests déjà créés dans la base
+const RETIRES = ['fiches/saut-1.png', 'fiches/sit-1.png', 'fiches/fla-1.png'];
+const figs = t => (t.imgs || []).length ? `<div class="figs">${t.imgs.filter(({ u }) => /^fiches\/[\w-]+\.png$/.test(u) && !RETIRES.includes(u)).map(({ u, a }) => `<figure><img src="${u}" alt="${esc(a)}" loading="lazy"><figcaption>${esc(a)}</figcaption></figure>`).join('')}</div>` : '';
 const proto = t => PF.some(([k]) => t[k]) ? `${t.but ? `<p class="but">${esc(t.but)}</p>` : ''}<dl>${PF.filter(([k]) => t[k] && k !== 'but' && k !== 'src').sort((a, b) => (b[0] === 'cons') - (a[0] === 'cons')).map(([k, l]) => `<dt>${l}</dt><dd>${rich(t[k])}</dd>`).join('')}</dl>${figs(t)}`
   : `<div class="slot"><b>Fiche à compléter</b><br>Les consignes de ce test s'afficheront ici avant chaque passage.</div>`;
 const LIMIT = 60;                                  // flamant : une minute d'équilibre cumulée
@@ -464,7 +466,7 @@ const help = t => `<div class="veil" data-a="aide"></div><div class="aide" role=
 // Consignes rappelées avant le premier essai de chaque participant ; les règles de validation sont sous le bouton de validation
 let lire = null;   // { a : action à lancer ensuite, v : participant }
 const aLire = (a, v) => { const t = a === 'rgo' ? test('nav') : test(cur); if (!t.cons || lire?.lu) return false; lire = { a, v }; aide = false; scrollTo(0, 0); return true; };
-const lireView = () => { const t = lire.a === 'rgo' ? test('nav') : test(cur), p = lire.v ? mates.find(x => x.code === lire.v) : me; return `<div class="live lire"><div class="lt"><b>N° ${esc(p.num)}</b><button data-a="lnon" class="x">Fermer</button></div><h2>${esc(t.n)}</h2>${t.but ? `<p class="but obj">${esc(t.but)}</p>` : ''}<h3>Consignes</h3>${rich(t.cons)}${figs(t)}<div class="bas"><button class="p go" data-a="loui">J'ai lu les consignes<small>passer au test</small></button></div></div>`; };
+const lireView = () => { const t = lire.a === 'rgo' ? test('nav') : test(cur), p = lire.v ? mates.find(x => x.code === lire.v) : me; return `<div class="live lire"><div class="lt"><b>N° ${esc(p.num)}</b><button data-a="lnon" class="x">Fermer</button></div><h2>${esc(t.n)}</h2><h3>Consignes</h3>${rich(t.cons)}${figs(t)}<div class="bas"><button class="p go" data-a="loui">J'ai lu les consignes<small>passer au test</small></button></div></div>`; };
 const regles = t => t.stop ? `<div class="regl"><b>Règles de validation</b>${rich(t.stop)}</div>` : '';
 const head = t => `<div class="ht"><h3>${esc(t.n)}</h3><button class="i" data-a="aide" aria-label="Consignes">i</button></div>${t.but ? `<p class="but obj">${esc(t.but)}</p>` : ''}`;
 const NAMES = { nav: 'Navette', saut: 'Saut', grip: 'Handgrip', smbt: 'Médecine-ball', v30: '30 mètres', terrain: '3/4 de terrain', sit: 'Souplesse', fla: 'Flamant' };
