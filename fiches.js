@@ -40,6 +40,8 @@ window.CP_FICHES = {
     rem: "Le chronomètre reprend après remise en position « flamant ».",
     imgs: [{ u: 'fiches/fla-2.png', a: 'Position « flamant » sur la poutre' }] }
 };
+// 3/4 de terrain : mêmes consignes que le sprint 30 mètres, sur 22 mètres (demande de l'enseignant)
+window.CP_FICHES.terrain = { cons: window.CP_FICHES.v30.cons, src: 'Consignes du sprint 30 mètres, sur 22 mètres' };
 
 // Textes de départ de la navette avant la séparation des règles de validation : remplacés à la lecture s'ils n'ont pas été modifiés
 window.CP_ANCIEN = {"cons":"• Augmentez votre vitesse petit à petit grâce au signal sonore. À chaque bip, vous devez arriver au niveau des lignes de plots.\n• Il ne faut arriver ni trop longtemps avant le bip, ni trop longtemps après le bip, pour valider chaque aller-retour.","stop":"Le test s'arrête quand vous n'arrivez plus à aller aussi vite que les bips (2 retards consécutifs)."};

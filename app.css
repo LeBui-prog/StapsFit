@@ -210,3 +210,22 @@ p.nv{display:flex;flex-wrap:wrap;gap:2px 14px;margin:8px 0 0;font-size:13.5px;ma
 
 /* Noms des participants dans Team : colonne fixe dans les tableaux, taille réduite dans les tuiles */
 .who b{font-size:19px;line-height:1.2;overflow-wrap:anywhere}.lt b{font-size:20px;overflow-wrap:anywhere}td.qui{min-width:104px;max-width:150px;overflow-wrap:anywhere;line-height:1.2;position:sticky;left:0;background:var(--bg);z-index:1}
+
+/* Team : premier onglet, participants de l'équipe */
+nav.four.nt{grid-template-columns:repeat(3,minmax(0,1fr));max-width:560px}.tinf{font-size:18px}.tme{margin:6px 0 24px;font-size:17px}.tme td{padding:14px 10px;overflow-wrap:anywhere}.tme th{padding:9px 10px}.tme th:first-child,.tme td:first-child{padding-left:0}.tme td:last-child{white-space:nowrap}
+/* Triangle d'avertissement des règles de validation */
+.att{width:1.35em;height:1.35em;flex:none;display:inline-block;vertical-align:-.28em;margin-right:.45em}
+
+/* Consignes en dessins (dessins.js) */
+.ci{--peau:light-dark(#c9c9cf,#9a9aa1);--peau2:light-dark(#a9a9b1,#77777f);--short:light-dark(#2b2b2e,#4a4a50);--haut:var(--red);--gui:var(--acc);--app:light-dark(#fff,#e9e9ec);--trait:light-dark(#1a1a1a,#0c0c0c);display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:0;padding:0;list-style:none}
+.ci li{background:var(--soft);border-radius:12px;padding:10px;display:flex;flex-direction:column;gap:6px;position:relative;margin:0}
+.ci p{margin:0;font-size:15px;line-height:1.3;font-weight:600}.ci svg{display:block;width:100%}.ci .haut>svg:last-of-type{height:232px}.ci .z{height:88px}.ci .large>svg{max-height:112px}
+.ci .haut{grid-row:span 2}.ci .large{grid-column:1/-1}
+.lire .ci{padding:0;font-size:15px;gap:8px}.lire .ci li{margin:0;padding:8px 10px}.lire .ci+.txt{margin-top:-4px}.lire.ill{gap:8px}.lire.ill h2{margin:4px 0 0}.lire.ill .go{min-height:76px;padding:6px}.ci .cote{flex-direction:row;align-items:center;gap:14px}.ci .cote svg{flex:0 0 54px;height:54px}
+.ci text{font:600 11px Inter,system-ui,sans-serif;fill:var(--ink)}
+.lire .txt summary,.aide .txt summary{font-weight:600;color:var(--acc);padding:6px 0}
+.aide .ci{padding:0;margin:14px 0 6px;font-size:15px}.aide .ci li{margin:0}
+.ci .deux{display:grid;grid-template-columns:1fr 1fr;gap:8px}.ci .deux svg{height:158px}.ci .large>svg.x{max-height:none}
+.ci .large>svg.gd{max-height:142px}
+.ci .large>svg.dp{max-height:184px}
+.ci .large>svg.mb{max-height:160px}.ci .large>svg.nv{max-height:150px}
