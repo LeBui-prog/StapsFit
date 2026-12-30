@@ -99,5 +99,157 @@ const j4 = `<svg class="ms" viewBox="0 0 338 130" role="img" aria-label="Vue de 
 ${pied(247, 26)}${pied(260, 61)}<rect x="227" y="5" width="11" height="98" rx="1.500" fill="var(--haut)" stroke="var(--trait)" stroke-width="1.800"/><text x="220" y="17" text-anchor="end">Planche</text>
 <path d="M238 104V126" stroke="var(--gui)" stroke-width="2.500"/>${fl(19, 117, 235, 117)}<rect x="96" y="109" width="60" height="16" fill="var(--soft)"/><text x="126" y="121" text-anchor="middle">Distance</text></svg>`;
 const saut = `<ol class="ci sau"><li class="large">${defs}<div class="deux">${j1}${j2}</div><p>Juste derrière la ligne, pieds au même niveau, écartés de la largeur des épaules</p></li><li class="large">${j3}<p>Pliez les jambes et sautez en vous aidant des bras, départ et arrivée pieds joints</p></li><li class="large">${j4}<p>Mesure : planche contre le talon le plus proche de la ligne, lecture sur le décamètre</p></li></ol>`;
+// Dessins animés. À placer dans dessins.js juste avant « return » : utilise les fonctions et les couleurs « .ci » des dessins fixes.
+// Longueurs de membres fixes ; genou calculé (hanche + cheville), vol en parabole.
+const DUREE = 9.6, RAD = Math.PI / 180, r1 = x => Math.round(x * 10) / 10;
+const pol = (x, y, a, l) => [x + l * Math.cos(a * RAD), y + l * Math.sin(a * RAD)];
+const genou = (hx, hy, ax, ay) => { const A = 29.7, B = 26, d = Math.min(Math.hypot(ax - hx, ay - hy), A + B - .2), u = Math.atan2(ay - hy, ax - hx) / RAD, k = Math.acos((A * A + d * d - B * B) / (2 * A * d)) / RAD; return [...pol(hx, hy, u - k, A), ...pol(hx, hy, u, d)]; };
+// pose : hanche x y, pointe du pied x y, angle du pied, buste, tête, bras, avant-bras, cheveux
+const POSES = [
+  [0, 58, 91.5, 71, 151, 18, -87, -76, 97, 86, 0], [1.3, 58, 91.5, 71, 151, 18, -87, -76, 97, 86, 0],
+  [2.0, 60, 92, 71, 151, 18, -84, -74, -25, -38, 0], [2.8, 39, 113, 71, 151, 18, -54, -58, 188, 206, 4],
+  [3.15, 38, 114, 71, 151, 18, -53, -58, 192, 212, 0], [3.5, 93, 91, 71, 151, 62, -60, -60, -16, -26, -8],
+  [4.35, 226, 112, 268, 143, -8, -56, -56, 12, 0, 40], [4.65, 239, 118, 268, 151, 18, -48, -56, 22, 4, -12],
+  [5.1, 243, 111, 268, 151, 18, -58, -62, 18, 4, 0], [DUREE, 243, 111, 268, 151, 18, -58, -62, 18, 4, 0]];
+const VOL = [[0, -22, 60, 62, -60, -60, -16, -26, -8], [.3, -10, 47, 58, -68, -66, -28, -38, 16], [.65, 27, 40, 14, -66, -62, -18, -30, 34], [1, 42, 31, -8, -56, -56, 12, 0, 40]];
+const doux = s => s * s * (3 - 2 * s), melange = (T, t, f = doux) => { const i = Math.min(T.findIndex(k => k[0] >= t), T.length - 1), b = T[Math.max(i, 1)], a = T[Math.max(i, 1) - 1], s = f((t - a[0]) / (b[0] - a[0])); return b.slice(1).map((v, j) => a[j + 1] + (v - a[j + 1]) * s); };
+const pose = t => { if (t <= 3.5 || t >= 4.35) return melange(POSES, t, t > 3.15 && t <= 3.5 ? s => s ** 1.6 : t >= 4.35 && t < 4.65 ? s => 1 - (1 - s) ** 2 : doux);
+  const s = (t - 3.5) / .85, hx = 93 + 133 * s, hy = 91 - 68 * s + 89 * s * s, [rx, ry, ...x] = melange(VOL, s); return [hx, hy, hx + rx, hy + ry, ...x]; };
+const sauteuse = t => { const [hx, hy, px, py, fa, ba, ta, b1, b2, q] = pose(t), [ex, ey] = pol(hx, hy, ba, 40.5), tete = pol(ex, ey, ta, 27);
+  const jambe = d => { const [ax, ay] = pol(px + d, py, fa + 180, 15.8), [kx, ky, cx, cy] = genou(hx, hy, ax, ay); return [kx, ky, cx, cy, px + d, py].map(r1); };
+  const bras = d => { const [x, y] = pol(ex, ey + 3, b1 + d, 22), [u, v] = pol(x, y, b2 + d, 21.5); return [x, y, u, v].map(r1); };
+  return coureur(jambe(0), jambe(-5), bras(0), bras(-7), [hx, hy, ex, ey].map(r1), tete.map(r1), r1(q)); };
+const TITRES = [[0, 'Placez-vous juste derrière la ligne'], [1.3, 'Balancez les bras et pliez les jambes'], [3.15, "Sautez, bras vers l'avant"], [4.35, 'Réception pieds joints, restez immobile'], [6.2, 'Mesure : de la ligne au talon']];
+const entre = (t, a, b) => doux(Math.min(1, Math.max(0, (t - a) / (b - a))));
+const sautAnime = t => { t = (t % DUREE + DUREE) % DUREE; const pl = entre(t, 6.2, 6.7), me = entre(t, 6.8, 7.7), fin = 80 + 159 * me, vis = Math.min(entre(t, -.01, .25), 1 - entre(t, DUREE - .3, DUREE));
+  return `<path d="M0 156H338" stroke="var(--ink)" stroke-width="2.500"/><path d="M80 134V157" stroke="var(--gui)" stroke-width="5"/>
+${me ? `<g><rect x="80" y="158" width="${r1(fin - 80)}" height="11" fill="var(--app)" stroke="var(--trait)" stroke-width="1.500"/>${grad(86, fin - 2, 158.5, 6, 8)}</g><text x="80" y="129" text-anchor="middle">Ligne</text>` : `<text x="80" y="171" text-anchor="middle">Ligne</text>`}
+<g opacity="${r1(vis)}">${sauteuse(t)}</g>
+${pl ? `<rect x="239" y="${r1(133 - 40 * (1 - pl))}" width="9" height="36" rx="1.500" opacity="${r1(pl)}" fill="var(--haut)" stroke="var(--trait)" stroke-width="1.500"/><text x="233" y="129" text-anchor="end" opacity="${r1(pl)}">Planche</text>` : ''}
+${me === 1 ? `${fl(85, 144, 235, 144)}<rect x="131" y="137" width="58" height="14" fill="var(--soft)"/><text x="160" y="148" text-anchor="middle">Distance</text>` : ''}`; };
+// Outils communs
+const lin = s => s, mix = (a, b, s) => a.map((v, i) => v + (b[i] - v) * s), cyc = (T, p) => melange(T, ((p % 1) + 1) % 1, lin);
+const coude = (x, y, u, v, A, B, sens = 1) => { const d = Math.min(Math.hypot(u - x, v - y), A + B - .2), a = Math.atan2(v - y, u - x) / RAD, k = Math.acos(Math.max(-1, Math.min(1, (A * A + d * d - B * B) / (2 * A * d)))) / RAD; return [...pol(x, y, a + sens * k, A), ...pol(x, y, a, d)].map(r1); };
+const fondu = (t, d) => r1(Math.min(entre(t, -.01, .25), 1 - entre(t, d - .3, d)));
+const onde = (x, y, s) => s > 0 && s < 1 ? `<circle cx="${x}" cy="${y}" r="${r1(12 + 16 * s)}" fill="none" stroke="var(--gui)" stroke-width="3" opacity="${r1(1 - s)}"/>` : '';
+const anneau = (x, y, r, s, txt) => `<circle cx="${x}" cy="${y}" r="${r}" fill="none" stroke="var(--peau)" stroke-width="7"/>${s > 0 ? `<circle cx="${x}" cy="${y}" r="${r}" fill="none" stroke="var(--haut)" stroke-width="7" stroke-dasharray="${r1(2 * Math.PI * r * s)} 999" transform="rotate(-90 ${x} ${y})"/>` : ''}<text x="${x}" y="${y + 5}" text-anchor="middle" style="font-size:15px;font-weight:700">${txt}</text>`;
+const terre = '<path d="M0 156H338" stroke="var(--ink)" stroke-width="2.500"/>';
+// Course : vraie foulée, avec un temps de suspension entre deux appuis. Une allure = clés [phase, cuisse, flexion du genou, pied], durée d'appui, hauteur du bond, longueur du cycle, bras, moment du genou haut
+const ALLURE = { moyenne: { s: .3, h: 9, L: 177, bras: 40, pic: .82, k: [[0, 30, 18, 0], [.13, 6, 34, 18], [.3, -24, 14, 55], [.46, -8, 82, 95], [.64, 30, 92, 65], [.82, 46, 62, 20]] },
+  rapide: { s: .22, h: 11, L: 255, bras: 58, pic: .72, k: [[0, 32, 22, 10], [.1, 6, 30, 20], [.22, -30, 8, 62], [.36, -14, 95, 100], [.55, 38, 118, 75], [.72, 66, 92, 30], [.88, 50, 45, 6]] } };
+const courbe = (K, p) => { p = ((p % 1) + 1) % 1; const n = K.length, at = i => { const q = Math.floor(i / n), k = K[i - q * n]; return [k[0] + q, ...k.slice(1)]; }; let i = n - 1; while (K[i][0] > p) i--; const a = at(i - 1), b = at(i), c = at(i + 1), d = at(i + 2), w = c[0] - b[0], u = (p - b[0]) / w;
+  return [1, 2, 3].map(j => { const g = w * (c[j] - a[j]) / (c[0] - a[0]), h = w * (d[j] - b[j]) / (d[0] - b[0]); return b[j] * (2 * u ** 3 - 3 * u * u + 1) + g * (u ** 3 - 2 * u * u + u) + c[j] * (3 * u * u - 2 * u ** 3) + h * (u ** 3 - u * u); }); };
+const membre = ([c, f, p]) => { const k = pol(0, 0, 90 - c, 29.7), a = pol(...k, 90 - c + f, 26), o = pol(...a, p, 15.8); return [...k, ...a, ...o]; };
+const bas1 = j => { const m = membre(j); return Math.max(m[5], m[3] + 5); };
+// ph : phase ; m : 0 = pose de départ, 1 = course ; av, ar : jambes de la pose de départ. Hanche en x = 0, sol en y = 156
+const foulee = (al, ph, m, o) => { const F = ALLURE[al], q = ((ph % .5) + .5) % .5, L = p => mix(o.av, courbe(F.k, p), m), R = p => mix(o.ar, courbe(F.k, p + .5), m);
+  // jambe d'appui au sol, puis suspension en cloche jusqu'à l'appui suivant
+  const appui = z => 151 - bas1(courbe(F.k, z)), haut = q <= F.s ? appui(q) : (u => appui(F.s) * (1 - u) + appui(0) * u - F.h * 4 * u * (1 - u))((q - F.s) / (.5 - F.s));
+  const hy = (151 - Math.max(bas1(o.av), bas1(o.ar))) * (1 - m) + haut * m, [a, b] = [L(ph), R(ph)].map(membre).map(j => j.map((v, i) => r1(v + (i % 2 ? hy : 0)))), B = o.buste ?? -80, [ex, ey] = pol(0, hy, B, 40.5), te = pol(ex, ey, B + 9 + (o.tete || 0), 27);
+  const br = d => { const A = -F.bras * Math.cos(2 * Math.PI * (ph - F.pic + d)) * m, u = 90 - A + (B + 85) * .5 * m, [p, w] = pol(ex, ey + 3, u, 22); return [p, w, ...pol(p, w, u - 16 - (74 - A * .35) * Math.max(m, o.coude || 0), 21.5)].map(r1); };
+  return coureur(a, b, br(0), br(.5), [0, hy, ex, ey].map(r1), te.map(r1), o.fille ? r1(44 * m + 10 * m * Math.sin(ph * 4 * Math.PI)) : undefined); };
+const DEBOUT = { av: [6, 10, 18], ar: [-2, 6, 18] };
+const filets = (x, y, l, op) => op > .05 ? `<path d="M${x} ${y}h${-l}M${x - 8} ${y + 17}h${-l * .8}M${x + 2} ${y + 34}h${-l * .9}" stroke="var(--haut)" stroke-width="2.500" stroke-linecap="round" opacity="${r1(op)}"/>` : '';
+
+// Médecine-ball
+const smbtA = t => { const lache = 5, vol = .95, ch = entre(t, 1.7, 2.6), po = Math.min(1, Math.max(0, (t - 4.65) / .35)) ** 1.5, re = entre(t, 5.5, 6.3);
+  let main = mix(mix([103, 120], [78, 101], ch), [112, 65], po); if (re) main = mix(main, [98, 126], re);
+  const dec = mix(mix([14, 2], [6, -10], ch), [15, -7], po); let bx = main[0] + dec[0], by = main[1] + dec[1];
+  if (t > lache) { const s = (t - lache) / vol; if (s < 1) { bx = 127 + 171 * s; by = 58 - 60 * s + 143 * s * s; } else { const q = Math.min(1, (t - lache - vol) / .9); bx = 298 + 16 * (1 - (1 - q) ** 2); by = 141 - 9 * Math.max(0, Math.sin(Math.min(1, q * 2.2) * Math.PI)) * (1 - q); } }
+  const [cx, cy, mx, my] = coude(51, 85, ...main, 32, 32), b = [cx + 6, cy, mx + 6, my], arc = t > lache ? Math.min(1, (t - lache) / vol) : 0;
+  const pts = Array.from({ length: 21 }, (_, i) => i / 20 * arc).map(s => `${r1(127 + 171 * s)} ${r1(58 - 60 * s + 143 * s * s)}`).join('L');
+  return `${terre}<g transform="translate(0 4)">${mur}${t < 2.6 ? `<path d="M34 60V146" stroke="var(--gui)" stroke-width="5" stroke-linecap="round"/>` : ''}${t < 1.7 || t > 6.3 ? contact : ''}</g>${arc ? `<path d="M${pts}" fill="none" stroke="var(--gui)" stroke-width="2.500" stroke-dasharray="2 6" stroke-linecap="round"/>` : ''}
+<g opacity="${fondu(t, 8.6)}">${balle(r1(bx), r1(by))}<g transform="translate(0 4)"><g transform="translate(-6 0)">${coureur([106, 141, 152, 141, 160, 121], [106, 141, 152, 141, 160, 121], [b[0], b[1], b[2], b[3] - 4].map(r1), [b[0], b[1], b[2], b[3] - 4].map(r1), [56, 139, 57, 82], [63, 53], -35)}</g></g></g>`; };
+
+// Handgrip : personnage, gros plan sur la main, durée de l'effort
+const dedans = (s, x, y, l, h) => s.replace(/^<svg[^>]*viewBox="([^"]*)"[^>]*>/, (_, v) => `<svg x="${x}" y="${y}" width="${l}" height="${h}" viewBox="${v}">`);
+const gripA = t => { const g2 = entre(t, 7.6, 8.1), dom = t < 7.85, e1 = t - 4, e2 = t - 8.6, e = dom ? e1 : e2, s = Math.min(1, Math.max(0, e / 3)), serre = e > 0 && e < 3, kg = e <= 0 ? 0 : Math.round(41 * (1 - Math.exp(-Math.min(e, 3) * 2.2)) - (dom ? 0 : 3)), op = t > 7.4 && t < 8.3 ? Math.abs(2 * g2 - 1) : 1, tr = serre ? .5 * Math.sin(t * 60) : 0;
+  const face3 = t > 1.8 && t < 4, z = face3 ? s3 : s2;
+  return `${terre}<g opacity="${r1(Math.min(op, fondu(t, 12.4)))}"><g transform="translate(${dom ? 107 : 13} 6) scale(${dom ? -.55 : .55} .55)">${corps}${main}<circle cx="119" cy="163" r="29" fill="none" stroke="var(--gui)" stroke-width="4.500"/></g></g>
+<g opacity="${r1(Math.min(op, t > 1.55 && t < 2.05 ? Math.abs(entre(t, 1.55, 2.05) * 2 - 1) : t > 3.75 && t < 4.25 ? Math.abs(entre(t, 3.75, 4.25) * 2 - 1) : 1))}"><rect x="118" y="6" width="142" height="118" rx="10" fill="none" stroke="var(--gui)" stroke-width="2.500"/><g transform="translate(${r1(tr)} 0)">${dedans(z, 122, 10, 134, 110)}${face3 ? '' : `<text x="189" y="101" text-anchor="middle" style="fill:#fff;font-size:10.5px;font-weight:700">${kg} kg</text>`}</g></g>
+${anneau(300, 64, 26, s, serre ? `${Math.min(3, Math.floor(e) + 1)} s` : '3 s')}<text x="300" y="112" text-anchor="middle">au maximum</text><text x="189" y="142" text-anchor="middle">${dom ? 'Main dominante' : 'Autre main'}</text>`; };
+
+// Navette : quatre trajets de plus en plus rapides, retour au départ
+const TRAJ = [2.3, 2.05, 1.8, 1.6], BIPS = TRAJ.reduce((a, d) => [...a, a[a.length - 1] + d], [1.2]);
+const navA = t => { const k = Math.min(3, Math.max(0, BIPS.filter(b => b <= t).length - 1)), s = Math.min(1, Math.max(0, (t - BIPS[k]) / TRAJ[k])), e = .07, d = s < e ? s * s / (2 * e) : s > 1 - e ? 1 - e - (1 - s) ** 2 / (2 * e) : s - e / 2, u = d / (1 - e), vit = Math.min(1, s / e, (1 - s) / e), retour = k % 2, x = retour ? 306 - 280 * u : 26 + 280 * u;
+  const fini = t >= BIPS[4], tour = fini ? -1 + 2 * entre(t, BIPS[4], BIPS[4] + .25) : k ? (retour ? 1 - 2 * entre(t, BIPS[k], BIPS[k] + .2) : -1 + 2 * entre(t, BIPS[k], BIPS[k] + .2)) : 1, sens = Math.abs(tour) < .15 ? .15 : tour, m = t < BIPS[0] || fini ? 0 : Math.max(k && s < .5 ? .35 : 0, vit), db = Math.min(...BIPS.map(b => t - b).filter(v => v >= 0), 9), ib = BIPS.filter(b => b <= t).length - 1, bx = ib % 2 ? 306 : 26;
+  return `${terre}<g transform="translate(0 48)">${plot(26)}${plot(306)}</g>
+<g transform="translate(${r1(x)} 70.200) scale(${r1(sens * 10) * .055} .55)">${foulee('moyenne', 280 * u / .55 / ALLURE.moyenne.L + k * .5, m, { ...DEBOUT, fille: 1, buste: -84 + 7 * m })}</g>
+${onde(bx, 39, db / .7)}${db < .7 ? `${son(bx === 26 ? 30 : 308, 39)}<text x="${bx === 26 ? 26 : 310}" y="5" text-anchor="middle" style="font-size:14px;font-weight:700">Bip</text>` : ''}
+<text x="169" y="4" text-anchor="middle">Vitesse</text>${[0, 1, 2, 3].map(i => `<rect x="${139 + i * 16}" y="${28 - i * 5}" width="12" height="${8 + i * 5}" rx="2" fill="var(--${i <= k && t >= BIPS[0] ? 'haut' : 'peau'})"/>`).join('')}
+<path d="M30 169H302" stroke="var(--gui)" stroke-width="2.500" marker-start="url(#fd)" marker-end="url(#fd)"/><rect x="134" y="162" width="66" height="14" fill="var(--soft)"/><text x="167" y="173" text-anchor="middle">20 mètres</text>`; };
+
+// Sprints : la vue suit la coureuse ou le coureur, le sol défile. Vitesse calculée puis cumulée pour que les appuis ne glissent pas.
+const T0 = 1.7, ES = .72, PORTE1 = 28;
+const parcours = D => { const V = 420, P2 = PORTE1 + D, T = []; let x = 0, ph = .95, v = 0, tp1 = 0, tp2 = 0, tf = 0; for (let i = 0; i < 1500 && !tf; i++) { const t = i * .01; T.push([x, ph, v / V]);
+    if (t >= T0) v = !tp2 || t < tp2 + .12 ? Math.min(V, v + 520 * .01) : Math.max(0, v - 330 * .01); x += v * .01; ph += v * .01 / (ALLURE.rapide.L * ES * Math.max(.45, Math.min(1, v / V + .15))); if (!tp1 && x + 18 >= PORTE1) tp1 = t; if (!tp2 && x + 18 >= P2) tp2 = t; if (tp2 && v === 0) tf = t; }
+  return { T, P2, tp1, tp2, tf }; };
+const chronoS = (t, S) => { const e = t < S.tp1 ? 0 : t < S.tp2 ? 1 : 2, a = (Math.min(t, S.tp2) - S.tp1) * 360 - 90, [ax, ay] = pol(0, 0, a, 14); return `<g transform="translate(215 24)"><path d="M0 -27V-22M-6 -27H6" stroke="var(--ink)" stroke-width="4" stroke-linecap="round"/><circle r="20" fill="var(--app)" stroke="var(--ink)" stroke-width="3.500"/>${e === 2 ? '<rect x="-7" y="-7" width="14" height="14" rx="2" fill="var(--haut)"/>' : `<path d="M0 0L${e ? r1(ax) : 0} ${e ? r1(ay) : -14}" stroke="var(--haut)" stroke-width="3.500" stroke-linecap="round"/><circle r="2.500" fill="var(--trait)"/>`}</g>${onde(215, 24, (t - S.tp1) / .6)}${onde(215, 24, (t - S.tp2) / .6)}<text x="243" y="29">${['', 'Le chrono tourne', 'Arrêté'][e]}</text>`; };
+const sprintA = (d, f, S) => t => { const i = Math.min(S.T.length - 1, Math.max(0, t / .01)), a = S.T[Math.floor(i)], b = S.T[Math.min(S.T.length - 1, Math.floor(i) + 1)], [x, ph, v] = mix(a, b, i % 1), sx = 58 + 92 * entre(t, T0, T0 + 1.3) + 40 * entre(t, S.tp2, S.tf), dec = sx - x, m = entre(v, .02, .5), acc = t < S.tp2 ? 1 - entre(t, T0 + .1, T0 + 1.5) : 0, av = Math.min(1, Math.max(0, (x + 18 - PORTE1) / (S.P2 - PORTE1)));
+  const reperes = Array.from({ length: 9 }, (_, k) => { const X = (Math.floor(-dec / 45) + k) * 45 + dec; return `M${r1(X)} 158l-7 7`; }).join(''), P = (X, n) => X + dec > -40 && X + dec < 378 ? `<g transform="translate(${r1(X + dec)} 48)">${porte(0, 108, 88)}<text x="10" y="24">${n}</text></g>` : '';
+  return `${terre}<path d="${reperes}" stroke="var(--peau2)" stroke-width="2"/>${P(PORTE1, '1re porte')}${P(S.P2, '2e porte')}${chronoS(t, S)}${filets(sx - 42, 80, 34, v > .7 ? (v - .7) * 2.2 : 0)}
+<g opacity="${fondu(t, S.tf + 1.3)}"><g transform="translate(${r1(sx)} ${r1(156 - 156 * ES)}) scale(${ES})">${foulee('rapide', ph, m, { av: [34, 38, 18], ar: [-17, 26, 40], coude: .6, fille: f, buste: -80 + 6 * m * (t < S.tp2 ? 1 : 0) + 14 * m * acc, tete: -6 * m * acc })}</g></g>
+<path d="M70 173H268" stroke="var(--peau)" stroke-width="5" stroke-linecap="round"/><path d="M70 173H${r1(70 + 198 * av)}" stroke="var(--haut)" stroke-width="5" stroke-linecap="round" opacity="${av ? 1 : 0}"/><text x="62" y="177" text-anchor="end">Départ</text><text x="276" y="177">${d} mètres</text>`; };
+const S30 = parcours(1130), S22 = parcours(830);
+const infoSprint = (S, d, f) => ({ d: S.tf + 1.3, f: sprintA(d, f, S), r: [1, S.tp1 + .34, S.tp2 - .5, S.tp2 + .5], t: [[0, 'Pieds décalés, juste derrière la ligne'], [T0, '1re porte : le chrono démarre'], [S.tp1 + 1.1, "Pleine vitesse jusqu'à la 2e porte"], [S.tp2 + .08, 'Ralentissez seulement après la 2e porte']] });
+
+// Souplesse
+const sitA = t => { const pr = entre(t, 1.9, 2.8), av = entre(t, 4.2, 6.6), re = entre(t, 9.3, 10.1), a = av * (1 - re), [ex, ey] = pol(70, 112, -87 + 49.4 * a, 52 + 13.6 * a), hd = pol(ex, ey, -76.4 + 55 * a, 29.8);
+  const main = mix(mix([128, 105], [152, 76], pr * (1 - re)), [212, 77], a), cur = Math.max(163, t > 6.6 ? 217 : main[0] + 5), [cx, cy, mx, my] = coude(ex + 2, ey + 2, ...main, 45, 45, 1), tenu = Math.min(1, Math.max(0, (t - 6.6) / 2.4));
+  return `${terre}<g transform="translate(0 26)">${boite}${jambes}<g ${m}><path d="M70 112Q${r1(72 + 4 * a)} ${r1(86 - 8 * a)} ${r1(ex)} ${r1(ey)}" stroke="var(--haut)" stroke-width="25"/><path d="M${r1(ex + 1 + 5 * a)} ${r1(ey - 8 + 7 * a)}L${r1(ex + (hd[0] - ex) * .75)} ${r1(ey + (hd[1] - ey) * .75)}" stroke="var(--peau2)" stroke-width="10"/></g>${profil(r1(hd[0]), r1(hd[1]), r1(48 * a))}
+<rect x="${r1(cur)}" y="68" width="8" height="14" rx="2" fill="var(--haut)" stroke="var(--trait)" stroke-width="1.500"/><g ${m}><path d="M${r1(ex + 2)} ${r1(ey + 2)}L${cx} ${cy}L${mx} ${my}" stroke="var(--peau)" stroke-width="9"/><path d="M${r1(ex + 2)} ${r1(ey + 2)}L${r1((ex + 2 + cx) / 2)} ${r1((ey + 2 + cy) / 2)}" stroke="var(--haut)" stroke-width="13"/></g><circle cx="${mx}" cy="${my}" r="5.500" fill="var(--peau)"/>
+${t > 4 && t < 9.4 ? `<path d="M191 48V130" stroke="var(--gui)" stroke-width="2.500" stroke-dasharray="2 5" stroke-linecap="round"/><text x="191" y="42" text-anchor="middle">0</text>` : ''}${t < 1.9 ? `<path d="M191 96V130" stroke="var(--gui)" stroke-width="4"/><circle cx="132" cy="120" r="11" fill="none" stroke="var(--gui)" stroke-width="2.500"/>` : ''}${t < 1.9 ? '<text x="132" y="147" text-anchor="middle">Genoux au sol</text><text x="222" y="147" text-anchor="middle">Pieds collés</text>' : ''}<text x="227" y="114" text-anchor="middle" style="fill:#1a1a1a">Boîte</text>${t > 4.2 && t < 9.4 && cur > 190 ? `<text x="${r1(cur + 10)}" y="61">Curseur</text>` : ''}</g>
+${t > 1.9 && t < 4.2 ? `<g opacity="${r1(Math.min(entre(t, 1.9, 2.3), 1 - entre(t, 3.9, 4.2)))}"><rect x="200" y="-4" width="126" height="92" rx="10" fill="var(--soft)" stroke="var(--gui)" stroke-width="2.500"/>${dedans(s7, 206, 0, 114, 84)}</g>` : ''}${t >= 6.6 && t < 9.4 ? anneau(300, 60, 24, tenu, '2 à 3 s').replace('font-size:15px', 'font-size:10px') : ''}`; };
+
+// Équilibre flamant
+const cadran = (x, on, s) => `<g transform="translate(${x} 22)"><path d="M0 -21V-16M-5 -21H5" stroke="var(--ink)" stroke-width="3.500" stroke-linecap="round"/><circle r="15" fill="var(--app)" stroke="var(--ink)" stroke-width="3"/>${on === 1 ? '<path d="M-4.500 -7L7.500 0L-4.500 7Z" fill="var(--haut)"/>' : on === 2 ? '<rect x="-6" y="-6" width="12" height="12" rx="1.500" fill="var(--haut)"/>' : ''}</g>`;
+const flaA = t => { const pl = entre(t, 1.9, 3.1), la = entre(t, 4.3, 4.9), ch = entre(t, 8.7, 9.25), p = pl * (1 - ch), osc = la * (1 - ch) * 2 * Math.sin((t - 4.6) * 2.4) + 7 * ch, D = t > 4.45, tc = Math.min(t, 9.1) - 4.45;
+  const [kx, ky] = pol(100, 104, 80 + 13.2 * p, 36), sh = 98 + 101 * p, [ax, ay] = pol(kx, ky, sh, 36), [px, py] = pol(ax, ay, sh - 55 + 108 * p, 15), [cx, cy] = pol(100, 60, 88 + 40 * p - 60 * ch, 33), [mx, my] = pol(cx, cy, 82 + 41 * p - 70 * ch, 33);
+  const [x, y] = pol(104, 60, 34 - 21 * la - 10 * ch, 29), [u, v] = pol(x, y, 4 - 24 * la, 31);
+  const as = mix([196, 92, 160, 86], [222, 92, 214, 118], la).map(r1);
+  const n = [kx, ky, ax, ay, px, py, cx, cy, mx, my, x, y, u, v].map(r1), [KX, KY, AX, AY, PX, PY, CX, CY, MX, MY, X, Y, U, W] = n;
+  return `${terre}<g transform="translate(34 -15) scale(.9)"><g>${aide(...as)}</g><path d="M58 176H156V190H58Z" fill="var(--app)" stroke="var(--trait)" stroke-width="2.500" stroke-linejoin="round"/><text x="133" y="187" text-anchor="middle" style="fill:#1a1a1a">Poutre</text>
+<g opacity="${fondu(t, 11)}" transform="rotate(${r1(osc * 10) / 10} 104 172)"><g ${m}><path d="M104 60L${X} ${Y}L${U} ${W}" stroke="var(--peau2)" stroke-width="8.500"/><path d="M104 60L${r1((104 + X) / 2)} ${r1((60 + Y) / 2)}" stroke="var(--haut)" stroke-width="12"/><circle cx="${U}" cy="${W}" r="5.500" fill="var(--peau2)" stroke="none"/>
+<path d="M100 104L102 138L100 166" stroke="var(--peau2)" stroke-width="13"/><path d="M99 170L116 171" stroke="var(--peau2)" stroke-width="8.500"/><path d="M100 104L101.500 128" stroke="var(--short)" stroke-width="18"/>
+<path d="M100 104L${KX} ${KY}L${AX} ${AY}" stroke="var(--peau)" stroke-width="13"/><path d="M${AX} ${AY}L${PX} ${PY}" stroke="var(--peau)" stroke-width="8.500"/><path d="M100 104L${r1(100 + (KX - 100) * .72)} ${r1(104 + (KY - 104) * .72)}" stroke="var(--short)" stroke-width="18"/>
+<path d="M102 56L106 42" stroke="var(--peau2)" stroke-width="9"/><path d="M100 98L102 62" stroke="var(--haut)" stroke-width="25"/><path d="M100 104v1" stroke="var(--short)" stroke-width="22"/>
+<path d="M100 60L${CX} ${CY}L${MX} ${MY}" stroke="var(--peau)" stroke-width="8.500"/><path d="M100 60L${r1((100 + CX) / 2)} ${r1((60 + CY) / 2)}" stroke="var(--haut)" stroke-width="12"/></g><circle cx="${MX}" cy="${MY}" r="6" fill="var(--peau)"/>${profil(107, 31, 0)}</g></g>
+<text x="256" y="42">Assistant</text><text x="256" y="56">de position</text>${D ? `<g transform="translate(34 40) scale(1.300)">${cadran(0, t < 9.1 ? 1 : 2).replace('translate(0 22)', 'translate(0 0)')}</g>${onde(34, 40, (t - 4.45) / .7)}${onde(34, 40, (t - 9.1) / .7)}<text x="34" y="78" text-anchor="middle">${t < 9.1 ? (t < 5.8 ? 'Démarre' : '1 minute') : "S'arrête"}</text>` : ''}`; };
+
+const TITRES_SAUT = TITRES;
+const ANIMS = {
+  nav: { d: BIPS[4] + 1, f: navA, r: [.5, 2, 3.5, 6.6], t: [[0, 'Placez-vous sur la ligne de plots'], [1.2, 'Au bip, partez vers l\'autre ligne'], [2.4, 'Soyez sur la ligne à chaque bip'], [BIPS[2], 'Les bips se rapprochent : accélérez']] },
+  saut: { d: DUREE, f: sautAnime, r: [.8, 3.1, 3.95, 5.6, 8.6], t: TITRES_SAUT },
+  grip: { d: 12.4, f: gripA, r: [1, 3, 6, 10.5], t: [[0, 'Debout, bras tendu, paume vers vous'], [1.8, "L'appareil ne touche pas le corps"], [4, 'Serrez 3 secondes au maximum'], [7.6, "Changez de main à chaque essai"]] },
+  smbt: { d: 8.6, f: smbtA, r: [1, 3.6, 5.3, 7.4], t: [[0, 'Dos contre le mur, jambes tendues'], [1.7, 'Ballon à la poitrine, bras fléchis'], [4.4, 'Tendez les bras pour lancer'], [6.3, 'Bassin et jambes restent au sol']] },
+  v30: infoSprint(S30, 30, 1),
+  terrain: infoSprint(S22, 22, 0),
+  sit: { d: 10.6, f: sitA, r: [1, 3.3, 5.5, 8], t: [[0, 'Assis, pieds collés, jambes tendues'], [1.9, "Mains l'une sur l'autre, paumes en bas"], [4.2, 'Poussez le curseur sans à-coups'], [6.6, 'Tenez 2 à 3 secondes']] },
+  fla: { d: 11, f: flaA, r: [1, 3.6, 5.2, 7.5, 10], t: [[0, "Un pied sur la poutre, main en appui"], [1.9, 'Saisissez votre pied'], [4.3, "Lâchez l'assistant : le chrono démarre"], [6.2, "Tenez l'équilibre 1 minute"], [8.8, "Perte d'équilibre : le chrono s'arrête"]] } };
+const cadre = (id, t) => { const A = ANIMS[id]; t = (t % A.d + A.d) % A.d; const n = A.t.filter(x => x[0] <= t).length - 1, g = 169 - (A.t.length - 1) * 6;
+  return `${A.f(t)}<text x="169" y="190" text-anchor="middle" style="font-size:14px;font-weight:700">${A.t[n][1]}</text>${A.t.map((_, i) => `<circle cx="${g + i * 12}" cy="202" r="3" fill="var(--${i === n ? 'haut' : 'peau2'})"/>`).join('')}`; };
+// Version animée des consignes, pour l'écran seulement : un dessin fixe est remplacé par l'animation. Impression et fiches : dessins fixes.
+const animation = id => `<div class="anb"><svg class="an" data-an="${id}" viewBox="0 -8 338 216" role="img" aria-label="Animation : ${ANIMS[id].t.map(x => x[1]).join(', ')}">${cadre(id, ANIMS[id].r[0])}</svg><button type="button" class="anp" aria-label="Mettre l'animation en pause"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5V19M16 5V19"/></svg></button></div>`;
+const remplace = (h, a, id) => h.replace(a, () => animation(id));
+// Cartes déjà montrées par l'animation : retirées, leur texte passe sous l'animation, pour que tout tienne sur un téléphone
+const fin = (h, debut, id, txt) => { const i = h.indexOf(debut); if (i < 0) throw new Error(id); return `${h.slice(0, i)}<li class="large">${animation(id)}<p>${txt}</p></li></ol>`; };
+const CSPRINT = 'Le chrono tourne de la 1re à la 2e porte. Ne ralentissez pas avant la 2e porte';
+const ecran = { saut: fin(saut, `<li class="large">${j3}`, 'saut', 'Pliez les jambes et sautez en vous aidant des bras, départ et arrivée pieds joints. Mesure au talon le plus proche de la ligne'), nav: remplace(nav, n1, 'nav'), smbt: remplace(smbt, b2, 'smbt'), fla: remplace(fla, f2, 'fla'), 
+  sit: fin(sit, `<li>${s7}`, 'sit', 'Mains superposées, paumes vers le bas. Avancez sans à‑coups et tenez la position maximale 2 à 3 secondes'),
+  v30: fin(sprint(30, 38), '<li class="large"><p>Le chrono', 'v30', CSPRINT), terrain: fin(sprint(22), '<li class="large"><p>Le chrono', 'terrain', CSPRINT),
+  grip: fin(grip, '<li class="large"><p>Alternez', 'grip', "Serrez 3 secondes au maximum, sans changer de position. Alternez les mains, dominante d'abord") };
+// Lecture : une horloge par test, gardée si l'écran se redessine. « Réduire les animations » : image fixe, le bouton lance la lecture.
+const lect = {}, calme = matchMedia('(prefers-reduced-motion:reduce)');
+let boucle = 0, avant = 0;
+const image = n => { const L = document.querySelectorAll('svg.an[data-an]'); if (!L.length) { boucle = 0; for (const k in lect) delete lect[k]; return; }
+  const dt = Math.min(100, n - avant) / 1000; avant = n;
+  L.forEach(s => { const id = s.dataset.an, l = lect[id] ??= { t: calme.matches ? ANIMS[id].r[0] : 0, joue: !calme.matches, v: 1 }; if (l.joue) l.t = (l.t + dt * l.v) % ANIMS[id].d; if (s._t !== l.t) { s._t = l.t; s.innerHTML = cadre(id, l.t); }
+    const b = s.parentNode.querySelector('.anp'); if (b && b._j !== l.joue) { b._j = l.joue; b.setAttribute('aria-label', l.joue ? "Mettre l'animation en pause" : "Lire l'animation"); b.querySelector('path').setAttribute('d', l.joue ? 'M8 5V19M16 5V19' : 'M8 5L18 12L8 19Z'); } });
+  boucle = requestAnimationFrame(image); };
+setInterval(() => { if (!boucle && document.querySelector('svg.an[data-an]')) { avant = performance.now(); boucle = requestAnimationFrame(image); } }, 200);
+document.addEventListener('click', e => { const s = e.target.closest?.('.anb')?.querySelector('svg.an'), l = s && lect[s.dataset.an]; if (l) l.joue = !l.joue; });
+// Animation seule, sur la fiche du test, au-dessus de « Commencer le test »
+const carte = id => ANIMS[id] ? `<ol class="ci seul"><li class="large">${defs}${animation(id)}</li></ol>` : '';
+window.CP_ANIMS = { cadre, infos: ANIMS, ecran, animation, carte, lect };
 return { grip, v30: sprint(30, 38), terrain: sprint(22), sit, fla, smbt, nav, saut };
 })();

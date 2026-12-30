@@ -8,6 +8,7 @@ Même principe que STAPS Polar : des pages sur GitHub Pages et une base Firebase
 | `individuel.html` | Ouvert par le QR code d'un participant |
 | `team.html` | Ouvert par le QR code d'une Team |
 | `index.html` | Accueil : liens vers les trois applis |
+| `geste.html` | Ouvert par le code QR des fiches de test : animation d'un test, sans connexion (`geste.html#saut`, `geste.html#nav`…) |
 | `demo.html` | Démonstration des trois applis, données fictives |
 
 `config.js` est déjà relié au projet Firebase StapsFit (`stapsfit-e8d81`). Google Analytics n'est pas utilisé.
