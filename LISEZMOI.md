@@ -20,7 +20,7 @@ Même principe que STAPS Polar : des pages sur GitHub Pages et une base Firebase
 4. Console Firebase > Authentication > Paramètres > Domaines autorisés : ajouter `lebui-prog.github.io`.
 5. Ouvrir `https://lebui-prog.github.io/StapsFit/prof.html` et se connecter avec le compte enseignant. Si la page indique que le compte n'est pas déclaré enseignant, elle affiche l'identifiant à donner au document de la collection `teachers` dans Firestore.
 6. Tests > « Créer les huit tests de départ », puis Membres > « Créer le groupe ».
-7. Base anonyme > Importer : choisir `base-l3-2025-anonyme.csv`. Ne pas déposer ce fichier sur GitHub.
+7. Base de données > Importer : choisir `base-l3-2025-anonyme.csv`. Ne pas déposer ce fichier sur GitHub.
 
 ## Repartir d'un autre projet Firebase
 

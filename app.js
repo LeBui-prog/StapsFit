@@ -101,6 +101,12 @@ async function loadProf() {
   for (const p of P.people) if (!p.ident) await donneCode(p);
   await publish(); await publishRef(); suivre();
 }
+// Onglet Résultats : une année, un groupe de cette année, un genre. Par défaut, la dernière année qui a des résultats
+const annees = () => { const y = [2024, 2025, 2026, annee(Date.now()), ...P.groups.map(anGr)], a = Math.min(...y); return Array.from({ length: Math.max(...y) - a + 1 }, (_, i) => a + i); };
+const choix = () => {
+  const y = P.an || Math.max(...P.groups.filter(g => P.people.some(p => p.group === g.id && p.res.length)).map(anGr), 0) || 2025, L = P.groups.filter(g => anGr(g) === y), g = L.find(x => x.id === P.gid) || L[0];
+  return { y, L, g, ppl: g ? P.people.filter(p => p.group === g.id && (!P.sx || p.sex === P.sx)) : [] };
+};
 const inGroup = () => P.people.filter(p => p.group === P.gid);
 const values = (people, id) => people.filter(p => p.consent).map(p => last(p, id)).filter(r => r?.ok).map(r => r.v);
 // Publie les valeurs du groupe, triées et sans code, pour les comparaisons de l'appli Individuel
@@ -166,7 +172,7 @@ function recView(rows, at) {
   const u = k => [...new Set((rows || []).map(r => r[k]))].sort(), S = rf.s ? [rf.s] : ['F', 'H'];
   if (rf.y && !u('y').includes(rf.y)) rf.y = ''; if (rf.g && !u('g').includes(rf.g)) rf.g = ''; if (rf.t && !tests.some(t => t.id === rf.t)) rf.t = '';
   return `<section><h2>Records</h2><div class="rf">${[['t', 'Test', [['', 'Tous'], ...tests.map(t => [t.id, NAMES[t.id] || t.n])]], ['y', 'Année', [['', 'Toutes'], ...u('y').reverse()]], ['g', 'Groupe', [['', 'Tous'], ...u('g')]], ['s', 'Genre', [['', 'Tous'], ['F', 'Femmes'], ['H', 'Hommes']]]].map(([k, l, o]) => `<label>${l}<select id="rf-${k}" data-rf="${k}">${opt(o, rf[k])}</select></label>`).join('')}</div>${msg()}
-${rows?.length ? `<div class="recs ${rf.t ? 'un' : ''}">${tests.filter(t => !rf.t || t.id === rf.t).map(t => `<article><h3>${esc(t.n)}</h3><div class="${S.length > 1 ? 'fh' : ''}">${S.map(s => podium(rows, t, s)).join('')}</div></article>`).join('')}</div>${at ? `<p class="demo">Classement mis à jour le ${new Date(at).toLocaleString('fr-FR', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' })}, à l'ouverture de l'appli Prof.</p>` : ''}` : "<p>Les records s'afficheront ici après les premiers tests.</p>"}</section>`;
+${rows?.length ? `<div class="recs ${rf.t ? 'un' : ''}">${tests.filter(t => !rf.t || t.id === rf.t).map(t => `<article><h3 class="rt">${pic(t)}<span>${esc(t.n)}</span></h3><div class="${S.length > 1 ? 'fh' : ''}">${S.map(s => podium(rows, t, s)).join('')}</div></article>`).join('')}</div>${at ? `<p class="demo">Classement mis à jour le ${new Date(at).toLocaleString('fr-FR', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' })}, à l'ouverture de l'appli Prof.</p>` : ''}` : "<p>Les records s'afficheront ici après les premiers tests.</p>"}</section>`;
 }
 // ---- alertes « Record battu » ----
 const MEDS = ["d'or", "d'argent", 'de bronze'];
@@ -254,13 +260,32 @@ const link = (kind, c) => base() ? `${base()}${kind === 'team' ? 'team.html#t=' 
 const svg = txt => { const q = qrcode(0, 'M'); q.addData(txt); q.make(); return q.createSvgTag(5, 8); };
 const card = (title, sub, kind, c, screen) => { const l = link(kind, c); return `<div class="qr"><b>${esc(title)}</b><br>${esc(sub)}${l ? svg(l) : '<p>Le QR code apparaîtra quand l\'adresse de l\'appli sera renseignée dans Paramètres.</p>'}${screen ? `<code>Code : ${esc(c)}</code>` : 'Scannez pour ouvrir votre appli'}</div>`; };
 
+// PDF des QR codes d'un groupe, écrit sans bibliothèque : A4, trois colonnes, douze fiches par page. kind : 'ind' ou 'team' ; L = [{ titre, sous, code }]
+const CP1252 = { '€': 128, '‚': 130, '„': 132, '…': 133, 'Š': 138, 'Œ': 140, 'Ž': 142, '‘': 145, '’': 146, '“': 147, '”': 148, '•': 149, '–': 150, '—': 151, 'š': 154, 'œ': 156, 'ž': 158, 'Ÿ': 159 };
+const latin = s => [...String(s)].map(c => c.charCodeAt(0) < 256 ? c : CP1252[c] ? String.fromCharCode(CP1252[c]) : [...c.normalize('NFD')].filter(x => x.charCodeAt(0) < 256).join('') || '?').join('');
+function pdfQR(entete, kind, L) {
+  const ctx = document.createElement('canvas').getContext('2d'), n2 = x => +x.toFixed(2), W = 595.28, H = 841.89, M = 34, G = 12, HAUT = 62, w = (W - 2 * M - 2 * G) / 3, h = (H - HAUT - M - 3 * G) / 4;
+  // Texte centré en x, réduit s'il dépasse la largeur max
+  const txt = (t, x, y, size, gras, max) => { ctx.font = `${gras ? 'bold ' : ''}100px Helvetica, Arial, sans-serif`; const l = ctx.measureText(t).width / 100, z = max ? Math.min(size, max / l) : size; return `BT /F${gras ? 2 : 1} ${n2(z)} Tf ${n2(max ? x - l * z / 2 : x)} ${n2(y)} Td (${latin(t).replace(/[\\()]/g, '\\$&')}) Tj ET\n`; };
+  const pages = []; for (let i = 0; i < L.length; i += 12) pages.push(L.slice(i, i + 12));
+  const flux = pages.map((pg, k) => txt(entete, M, H - 42, 14, true) + txt(`Page ${k + 1} sur ${pages.length}`, W - M - 60, H - 42, 10) + pg.map((f, i) => {
+    const x = M + (i % 3) * (w + G), y = H - HAUT - Math.floor(i / 3) * (h + G) - h, c = x + w / 2, cote = 100, q = qrcode(0, 'M'); q.addData(link(kind, f.code)); q.make();
+    const N = q.getModuleCount(), m = cote / N, x0 = c - cote / 2, y0 = y + 36 + cote; let r = '';
+    for (let a = 0; a < N; a++) for (let b = 0; b < N; b++) if (q.isDark(a, b)) { let e = b; while (e + 1 < N && q.isDark(a, e + 1)) e++; r += `${n2(x0 + b * m)} ${n2(y0 - (a + 1) * m)} ${n2((e - b + 1) * m)} ${n2(m + .05)} re\n`; b = e; }
+    return `0.7 G 0.6 w ${n2(x)} ${n2(y)} ${n2(w)} ${n2(h)} re S 0 g\n${r}f\n` + txt(f.titre, c, y + h - 17, 12, true, w - 14) + (f.sous ? txt(f.sous, c, y + h - 30, 9, false, w - 14) : '') + txt(kind === 'team' ? 'Scannez avec la tablette de la Team' : 'Scannez pour ouvrir votre appli', c, y + 20, 8.5, false, w - 14) + txt('Code : ' + f.code, c, y + 8, 7.5, false, w - 14);
+  }).join(''));
+  const obj = ['<< /Type /Catalog /Pages 2 0 R >>', `<< /Type /Pages /Count ${pages.length} /Kids [${pages.map((_, i) => `${5 + 2 * i} 0 R`).join(' ')}] >>`, ...['Helvetica', 'Helvetica-Bold'].map(f => `<< /Type /Font /Subtype /Type1 /BaseFont /${f} /Encoding /WinAnsiEncoding >>`)];
+  flux.forEach((f, i) => obj.push(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${W} ${H}] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents ${6 + 2 * i} 0 R >>`, `<< /Length ${f.length} >>\nstream\n${f}\nendstream`));
+  let d = '%PDF-1.4\n'; const pos = obj.map((o, i) => { const p = d.length; d += `${i + 1} 0 obj\n${o}\nendobj\n`; return p; }), x = d.length;
+  d += `xref\n0 ${obj.length + 1}\n0000000000 65535 f \n${pos.map(p => String(p).padStart(10, '0') + ' 00000 n \n').join('')}trailer\n<< /Size ${obj.length + 1} /Root 1 0 R >>\nstartxref\n${x}\n%%EOF`;
+  return new Blob([Uint8Array.from(d, c => c.charCodeAt(0))], { type: 'application/pdf' });
+}
+
 // ---- blocs communs ----
 const rich = x => esc(x).split('\n').reduce((o, l) => { if (/^\s*[•-] /.test(l)) (Array.isArray(o.at(-1)) ? o.at(-1) : (o.push([]), o.at(-1))).push(l.replace(/^\s*[•-] /, '')); else if (l.trim()) o.push(l); return o; }, []).map(x => Array.isArray(x) ? `<ul>${x.map(l => `<li>${l}</li>`).join('')}</ul>` : `<p>${x}</p>`).join('');
 // Schémas retirés à la demande de l'enseignant, encore cités par les tests déjà créés dans la base
 const RETIRES = ['fiches/saut-1.png', 'fiches/sit-1.png', 'fiches/fla-1.png'];
 const figs = t => (t.imgs || []).length ? `<div class="figs">${t.imgs.filter(({ u }) => /^fiches\/[\w-]+\.png$/.test(u) && !RETIRES.includes(u)).map(({ u, a }) => `<figure><img src="${u}" alt="${esc(a)}" loading="lazy"><figcaption>${esc(a)}</figcaption></figure>`).join('')}</div>` : '';
-const proto = t => PF.some(([k]) => t[k]) ? `${t.but ? `<p class="but">${esc(t.but)}</p>` : ''}<dl>${PF.filter(([k]) => t[k] && k !== 'but' && k !== 'src').sort((a, b) => (b[0] === 'cons') - (a[0] === 'cons')).map(([k, l]) => `<dt>${l}</dt><dd>${rich(t[k])}</dd>`).join('')}</dl>${figs(t)}`
-  : `<div class="slot"><b>Fiche à compléter</b><br>Les consignes de ce test s'afficheront ici avant chaque passage.</div>`;
 const LIMIT = 60;                                  // flamant : une minute d'équilibre cumulée
 const chrono = (t, use) => t.mode !== 'loss' && t.u !== 's' ? '' : `<div class="clock"><span class="big" id="clk">${clock()}</span><button class="p" data-a="go" ${t.mode === 'loss' && el >= LIMIT * 1000 ? 'disabled' : ''}>${t0 ? 'Arrêter' : el ? 'Reprendre' : 'Démarrer'}</button><button data-a="zero">Remettre à zéro</button>${use && t.u === 's' ? '<button data-a="use">Reporter le temps</button>' : ''}</div>
 ${t.mode === 'loss' ? `<div class="clock"><span class="big" id="loss">${draft.loss || 0} <small>perte${draft.loss > 1 ? 's' : ''}</small></span><button class="p" data-a="loss" ${t0 ? '' : 'disabled'}>Perte d'équilibre</button><button data-a="unloss" ${draft.loss ? '' : 'disabled'}>Retirer une perte</button></div>` : ''}`;
@@ -603,7 +628,7 @@ const ICO = {
   base: '<ellipse cx="12" cy="5.5" rx="8" ry="3"/><path d="M4 5.5v13c0 1.7 3.6 3 8 3s8-1.3 8-3v-13M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/>',
   reglages: '<path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.7"/><circle cx="8" cy="17" r="2.7"/>'
 };
-const ptabs = () => [['resultats', 'Résultats'], ['records', 'Records'], ['membres', 'Membres'], ['teams', 'Teams'], ['tests', 'Tests'], ['base', 'Base anonyme'], ['reglages', 'Paramètres']].map(([k, l]) => `<button data-a="tab" data-v="${k}" aria-pressed="${P.tab === k}" title="${l}"><svg viewBox="0 0 24 24" aria-hidden="true">${ICO[k]}</svg><span>${l}</span>${k === 'records' && db.teacher && attente().length ? `<i class="nb" aria-label="${attente().length} à valider">${attente().length}</i>` : ''}</button>`).join('');
+const ptabs = () => [['tests', 'Tests'], ['resultats', 'Résultats'], ['records', 'Records'], ['membres', 'Membres'], ['teams', 'Teams'], ['base', 'Base de données'], ['reglages', 'Paramètres']].map(([k, l]) => `<button data-a="tab" data-v="${k}" aria-pressed="${P.tab === k}" title="${l}"><svg viewBox="0 0 24 24" aria-hidden="true">${ICO[k]}</svg><span>${l}</span>${k === 'records' && db.teacher && attente().length ? `<i class="nb" aria-label="${attente().length} à valider">${attente().length}</i>` : ''}</button>`).join('');
 const V = {
   individuel() {
     if (!me) return gate('mon espace', 'c');
@@ -625,7 +650,7 @@ ${t.id === 'nav' && !manual ? `${tete(t)}<p>Qui court ?</p><div class="who">${ma
   prof() {
     if (!db.teacher) return `<section class="gate"><h2>Connexion enseignant</h2><label>Adresse e-mail<input id="mail" type="email" autocomplete="username"></label><label>Mot de passe<input id="pw" type="password" autocomplete="current-password"></label><button class="p" data-a="login">Se connecter</button>${msg()}${db.uid ? `<p>Compte connecté mais pas encore déclaré enseignant. Dans Firestore, créez la collection « teachers » avec un document nommé <b>${esc(db.uid)}</b>.</p>` : ''}</section>`;
     return `${$('#pnav') ? '' : `<nav class="sub" aria-label="Rubriques">${ptabs()}</nav>`}
-${['resultats', 'membres', 'teams'].includes(P.tab) ? `<div class="bar"><label>Groupe<select id="gid">${opt(P.groups.map(g => [g.id, g.name]), P.gid)}</select></label><button data-a="refresh">Actualiser</button></div>` : ''}${PV[P.tab]()}`;
+${['membres', 'teams'].includes(P.tab) ? `<div class="bar"><label>Groupe<select id="gid">${opt(P.groups.map(g => [g.id, g.name]), P.gid)}</select></label><button data-a="refresh">Actualiser</button>${embedded ? '' : P.tab === 'teams' ? `<button class="p" data-a="qrpdf" data-v="team" ${P.teams.some(t => t.group === P.gid) ? '' : 'disabled'}>PDF des QR codes des Teams</button>` : `<button class="p" data-a="qrpdf" data-v="ind" ${inGroup().length ? '' : 'disabled'}>PDF des QR codes du groupe</button>`}</div>` : ''}${PV[P.tab]()}`;
   }
 };
 const matrix = people => `<div class="scroll"><table class="mx"><thead><tr><th>N°</th>${tests.map(x => `<th>${esc(x.n)}</th>`).join('')}</tr></thead><tbody>${people.map(p => `<tr><td><b>${esc(p.num)}</b></td>${tests.map(x => { const r = last(p, x.id); return `<td>${r ? (r.ok ? 'Fait' : '<span class="off">Hors protocole</span>') : '–'}</td>`; }).join('')}</tr>`).join('')}</tbody></table></div>`;
@@ -640,11 +665,26 @@ const impView = () => {
     : `<p>Fichier CSV, une ligne par participant : annee, groupe, nom, prenom, genre, puis une colonne par test. Les résultats déjà présents dans la base anonyme ne sont pas comptés deux fois.</p><label>Choisir le fichier<input type="file" id="impfile" accept=".csv,text/csv"></label>`}
 ${S.map(v => { const G = P.groups.filter(g => g.imp === v), n = P.people.filter(p => G.some(g => g.id === p.group)).length; return `<div class="row" style="margin-top:14px"><span>${G.map(g => `<b>${esc(g.name)}</b> ${anGr(g)}`).join(', ')} : ${pl(n, 'participant')}</span>${sure(['rmimp', v], 'Retirer cet import', 'Confirmer : effacer ces participants et tous leurs résultats')}</div>`; }).join('')}</div>`;
 };
+// Fiche de test : affichée dans Prof > Tests et imprimée sur une page A4 pour l'atelier
+const CAPS = { 'Force Inf': 'Force membres inférieurs', 'Force Sup': 'Force membres supérieurs' }, CAP0 = { smbt: 'Force membres supérieurs', terrain: 'Vitesse' };
+const capacite = t => t.cap ?? (t.dom ? CAPS[t.dom] || t.dom : CAP0[t.id] || '');
+const LARGES = ['fiches/v30-1.png', 'fiches/saut-2.png'];   // schémas en longueur : sous les consignes plutôt qu'à côté
+const ficheVide = t => !['but', 'cons'].some(k => (t[k] || '').trim());
+const ficheT = t => {
+  const bloc = (k, l, c = '') => (t[k] || '').trim() ? `<section class="${c}"><h4>${l}</h4>${rich(t[k])}</section>` : '', im = figs(t), bas = PF.filter(([k]) => !['but', 'cons', 'stop', 'src'].includes(k)).map(([k, l]) => bloc(k, l)).join('');
+  return `<div class="fw"><article class="fa"><div class="fa-h"><svg viewBox="0 0 700 220" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><path d="M0 20H330A190 190 0 0 1 520 210V400M0 58H330A152 152 0 0 1 482 210V400M0 96H330A114 114 0 0 1 444 210V400M0 134H330A76 76 0 0 1 406 210V400M0 -18H330A228 228 0 0 1 558 210V400"/></svg><div class="fa-c">${esc(capacite(t))}</div><div class="fa-t"><h3>${esc(t.n)}</h3>${pic(t)}</div></div>
+<div class="fa-b">${bloc('but', 'Objectif', 'fa-o')}${(t.cons || '').trim() || im ? `<div class="${im && (t.cons || '').trim() ? (LARGES.some(u => im.includes(u)) ? 'fa-1' : 'fa-2') : ''}">${bloc('cons', 'Consignes', 'fa-k')}${im.replace(/ loading="lazy"/g, '')}</div>` : ''}${bloc('stop', 'Règles de validation', 'fa-r')}${bas ? `<div class="fa-p">${bas}</div>` : ''}${ficheVide(t) ? '<p>Fiche à compléter : touchez « Modifier la fiche et le barème ».</p>' : ''}</div>
+<p class="fa-l"><img src="icons/staps-fit-prof-192.png" alt="STAPS Fit" width="192" height="192"></p></article></div>`;
+};
+// Avant l'impression : la plus grande taille de texte qui tient sur la page (hauteur = 1,41 fois la largeur, marges de l'imprimante comprises)
+const ajuste = e => { e.classList.add('mes'); e.querySelectorAll('.fa').forEach(a => { const b = a.querySelector('.fa-b'), H = a.offsetWidth * 1.41; a.style.minHeight = '0'; let z = 1.3; do { b.style.zoom = z; } while (a.offsetHeight > H - 20 && (z = Math.round((z - .02) * 100) / 100) >= .5); a.style.minHeight = ''; }); e.classList.remove('mes'); };
 const PV = {
   records: () => attenteView() + recView(recTop(recRows(true))),
   resultats() {
-    const g = inGroup(), all = g.flatMap(p => tests.map(t => last(p, t.id)).filter(Boolean)), tot = g.length * tests.length;
-    return `<section><h2>Résultats du groupe</h2><div class="kp"><div><div class="big">${g.length}</div>participants</div><div><div class="big">${tot ? Math.round(all.length / tot * 100) : 0} %</div>des tests passés</div><div><div class="big">${all.filter(r => !r.ok).length}</div>hors protocole</div></div>
+    const C = choix(), g = C.ppl, bar = `<nav class="sub ans" aria-label="Année">${annees().map(y => `<button data-a="ran" data-v="${y}" aria-pressed="${y === C.y}">${y}</button>`).join('')}</nav><div class="bar"><label>Groupe<select id="gid" ${C.g ? '' : 'disabled'}>${opt(C.g ? C.L.map(x => [x.id, x.name]) : [['', 'Aucun']], C.g?.id || '')}</select></label><label>Genre<select id="rsx">${opt([['', 'Tous'], ['F', 'Femmes'], ['H', 'Hommes']], P.sx || '')}</select></label><button data-a="refresh">Actualiser</button></div>`;
+    if (!C.g) return `${bar}<section><h2>Résultats du groupe</h2><p>Aucun groupe en ${C.y}. Créez-le ou importez-le dans Membres.</p>${msg()}</section>`;
+    const all = g.flatMap(p => tests.map(t => last(p, t.id)).filter(Boolean)), tot = g.length * tests.length;
+    return `${bar}<section><h2>Résultats du groupe</h2><div class="kp"><div><div class="big">${g.length}</div>participants</div><div><div class="big">${tot ? Math.round(all.length / tot * 100) : 0} %</div>des tests passés</div><div><div class="big">${all.filter(r => !r.ok).length}</div>hors protocole</div></div>
 <p>Chaque point est un participant ayant donné son accord. Les résultats hors protocole sont exclus.</p>${tests.map(t => strip(t, values(g, t.id))).join('')}</section><section><h2>Avancement</h2>${matrix(g)}</section>${msg()}`;
   },
   membres() {
@@ -655,7 +695,7 @@ ${bp ? `${sheet(bp, gname())}<p><button data-a="noqr">Fermer le bilan</button></
 <div class="scroll"><table class="mb"><thead><tr><th>N°</th><th>Code</th><th>Nom</th><th>Prénom</th><th>Genre</th><th>Tests</th><th>Accord données</th><th>Nom affiché</th><th>Accès</th></tr></thead><tbody>${g.map(p => { const c = esc(p.code), ch = (k, l) => `<input id="mb-${k}-${c}" data-id="${k}" data-code="${c}" aria-label="${l}, n° ${esc(p.num)}" maxlength="40" autocomplete="off" value="${esc(p.id?.[k] || '')}">`; return `<tr><td>${esc(p.num)}</td><td><b>${esc(p.ident || '')}</b>${p.ident ? '' : '<small>Choisir le genre</small>'}</td><td>${ch('nom', 'Nom')}</td><td>${ch('prenom', 'Prénom')}</td><td><select id="mb-sex-${c}" data-id="sex" data-code="${c}" aria-label="Genre, n° ${esc(p.num)}">${opt([['', '–'], ['F', 'F'], ['H', 'G']], p.sex)}</select></td><td>${tests.filter(t => last(p, t.id)).length} / ${tests.length}</td><td>${p.consent ? 'Oui' : 'Non'}</td><td>${p.id?.aff ? 'Oui' : 'Non'}</td><td><div class="row"><button data-a="qr" data-v="${c}">QR</button><button data-a="bil" data-v="${c}">Bilan</button>${sure(['renew', p.code], 'Nouveau QR', 'Confirmer')}${sure(['rm', p.code], 'Supprimer', 'Tout effacer ?')}</div></td></tr>`; }).join('')}</tbody></table></div>
 ${P.gid ? `<div class="aj"><div class="pan"><h3>Ajouter un participant</h3><div class="f"><label>Nom<input id="aj-nom" data-d="an" maxlength="40" autocomplete="off" value="${esc(draft.an ?? '')}"></label><label>Prénom<input id="aj-pre" data-d="ap" maxlength="40" autocomplete="off" value="${esc(draft.ap ?? '')}"></label><label>Genre<select id="aj-sex" data-d="as">${opt([['', 'Choisir'], ['F', 'Fille'], ['H', 'Garçon']], draft.as || '')}</select></label></div><button class="p" data-a="add1">Ajouter et créer le QR</button></div>
 <div class="pan"><h3>Ajouter une liste</h3><label>Collez trois colonnes depuis Numbers : nom, prénom, genre (F ou G)<textarea id="aj-l" data-d="al">${esc(draft.al ?? '')}</textarea></label><button data-a="addl">Ajouter la liste</button></div></div>` : ''}
-<div class="row" style="margin:20px 0">${embedded ? '' : `<button data-a="print" ${g.length ? '' : 'disabled'}>Imprimer les fiches QR</button><button data-a="pbils" ${g.length ? '' : 'disabled'}>Imprimer les bilans</button>`}</div>
+<div class="row" style="margin:20px 0">${embedded ? '' : `<button data-a="pbils" ${g.length ? '' : 'disabled'}>Imprimer les bilans</button>`}</div>
 <div class="bar"><label>Ajouter sans nom<input id="n-add" inputmode="numeric" value="${esc(draft.n ?? '1')}" data-d="n"></label><button data-a="add" ${P.gid ? '' : 'disabled'}>Ajouter</button></div>
 <div class="bar"><label>Nouveau groupe<input id="n-group" data-d="g" placeholder="Groupe 1" value="${esc(draft.g ?? '')}"></label><label>Année<input id="n-an" data-d="ga" inputmode="numeric" maxlength="4" value="${esc(draft.ga ?? annee(Date.now()))}"></label><button data-a="newgroup">Créer le groupe</button></div>${impView()}</section>`;
   },
@@ -670,13 +710,13 @@ ${L.map(t => `<div class="pan" style="margin-bottom:14px"><h3>${esc(t.name)}</h3
     const t = test(P.ed || cur); if (!t) return `<section><h2>Catalogue des tests</h2><p>La base est vide.</p><button class="p" data-a="init">Créer les huit tests de départ</button>${msg()}</section>`;
     return `<section><h2>Catalogue des tests</h2><p>Les fiches de poste complètes : consignes, rôles, organisation et matériel. Les participants voient l'objectif, les consignes et les règles de validation.</p>
 <div class="cols"><div><div class="list">${tests.map(x => { return `<button data-a="ed" data-v="${esc(x.id)}" aria-pressed="${x === t}"><span>${esc(x.n)}</span><small>${x.cons ? 'fiche prête' : 'à compléter'}</small></button>`; }).join('')}</div><p><button data-a="newtest">Ajouter un test</button></p>${msg()}</div>
-<div class="pan">${P.edit ? '' : `<h3 class="tp">${pic(t)}<span>${esc(t.n)}</span></h3>${t.id === 'nav' ? '<button class="p go" data-a="sopen" style="margin:4px 0 18px">Ouvrir la bande-son</button>' : ''}${proto(t)}`}<div class="row" style="margin-bottom:14px"><button data-a="edit">${P.edit ? 'Revenir à la fiche' : 'Modifier la fiche et le barème'}</button></div>${P.edit ? `<p>Chaque texte s'enregistre quand vous quittez son champ. Une ligne qui commence par « • » devient un point de liste.</p><div class="f"><label>Nom du test<input id="t-n" data-t="n" value="${esc(t.n)}"></label><label>Unité<input id="t-u" data-t="u" value="${esc(t.u)}"></label><label>Nombre d'essais<select id="t-tr" data-t="tr">${opt(['1', '2', '3', ...(t.tr > 3 ? [String(t.tr)] : [])], String(t.tr))}</select></label><label>Meilleur résultat<select id="t-low" data-t="low">${opt([['', 'Le plus élevé'], ['1', 'Le plus bas']], t.low ? '1' : '')}</select></label><label>Place dans le bilan<select id="t-dom" data-t="dom">${opt([['', 'Hors bilan'], ...DOMS.map(d => [d, d])], t.dom || '')}</select></label></div>
+<div class="${P.edit ? 'pan' : ''}"><div class="row" style="margin-bottom:14px">${P.edit || embedded ? '' : `<button class="p" data-a="pfiche" ${ficheVide(t) ? 'disabled' : ''}>Imprimer la fiche</button>`}<button data-a="edit">${P.edit ? 'Revenir à la fiche' : 'Modifier la fiche et le barème'}</button>${t.id === 'nav' && !P.edit ? '<button data-a="sopen">Ouvrir la bande-son</button>' : ''}</div>${P.edit ? '' : ficheT(t)}${P.edit ? `<p>Chaque texte s'enregistre quand vous quittez son champ. Une ligne qui commence par « • » devient un point de liste.</p><div class="f"><label>Nom du test<input id="t-n" data-t="n" value="${esc(t.n)}"></label><label>Unité<input id="t-u" data-t="u" value="${esc(t.u)}"></label><label>Nombre d'essais<select id="t-tr" data-t="tr">${opt(['1', '2', '3', ...(t.tr > 3 ? [String(t.tr)] : [])], String(t.tr))}</select></label><label>Meilleur résultat<select id="t-low" data-t="low">${opt([['', 'Le plus élevé'], ['1', 'Le plus bas']], t.low ? '1' : '')}</select></label><label>Capacité physique<input id="t-cap" data-t="cap" maxlength="60" value="${esc(capacite(t))}"></label><label>Place dans le bilan<select id="t-dom" data-t="dom">${opt([['', 'Hors bilan'], ...DOMS.map(d => [d, d])], t.dom || '')}</select></label></div>
 <h3 style="margin-top:18px">Seuils des niveaux</h3>${popChoix()}<p>${t.low ? 'Temps ou score maximal' : 'Valeur minimale'} pour atteindre chaque niveau. ${pop === 'lvs' ? `${SRC_STAPS}. Seuils provisoires, calculés sur la base L3 2025.` : window.CP_LEVELS?.[t.id] ? `${srcGen(t)}. Seuils modifiables ici.` : 'Ce test n\'a pas de barème de départ : saisissez vos seuils quand vous aurez collecté assez de résultats.'}</p>${pop === 'lvs' ? collected(t) : ''}${['F', 'H'].map(x => `<div class="f lv"><b>${x === 'F' ? 'Femmes' : 'Hommes'}</b>${[0, 1, 2, 3].map(i => { const h = t[pop]?.[x]?.[i] || {}, z = v => fmt(v, t); return `<label>Niveau ${i + 2}<input id="lv-${x}${i}" data-lv="${x}${i}" autocomplete="off" value="${h.s != null ? esc(String(h.s).replace('.', ',')) : ''}" placeholder="${h.lo != null && h.hi != null ? `${z(h.lo)} à ${z(h.hi)}` : h.hi != null ? `${t.low ? '≥' : '≤'} ${z(h.hi)}` : h.lo != null ? `${t.low ? '<' : '>'} ${z(h.lo)}` : 'à saisir'}"></label>`; }).join('')}</div>`).join('')}
 <h3 style="margin-top:22px">Ce que voient les participants</h3>${champ(t, 'but', 'Objectif', 'Sous le nom du test, au moment de le choisir.')}${champ(t, 'cons', 'Consignes', "Après « Commencer le test », et derrière le bouton « i ».")}${champ(t, 'stop', 'Règles de validation', 'Sous le bouton de validation, pendant le test.')}
 <h3 style="margin-top:22px">Reste de la fiche, visible seulement ici</h3>${PF.filter(([k]) => !['but', 'cons', 'stop'].includes(k)).map(([k, l]) => champ(t, k, l)).join('')}<div class="row" style="margin-top:14px">${sure(['rmtest', t.id], 'Retirer ce test', 'Confirmer le retrait')}</div>` : ''}</div></div></section>`;
   },
   base() {
-    return `<section><h2>Base anonyme</h2><p>Tous les groupes réunis. Seuls les résultats conformes des participants ayant donné leur accord sont exportés, sans nom, numéro ni code, et dans un ordre mélangé.</p>
+    return `<section><h2>Base de données</h2><p>Tous les groupes réunis. Seuls les résultats conformes des participants ayant donné leur accord sont exportés, sans nom, numéro ni code, et dans un ordre mélangé.</p>
 <h3 style="margin-top:20px">Résultats importés</h3>${P.archives.map(a => `<div class="row" style="margin:10px 0"><span><b>${esc(a.name)}</b>, ${a.rows.length} résultats</span>${sure(['rmarch', a.id], 'Retirer', 'Confirmer le retrait')}</div>`).join('') || '<p>Aucun fichier importé.</p>'}
 <label style="display:block;max-width:460px;margin:12px 0 24px">Importer un fichier CSV anonyme<input type="file" id="csvfile" accept=".csv,text/csv"></label><h3 style="margin-bottom:10px">Export</h3>
 <textarea id="csv" readonly aria-label="Export CSV">${esc(csv())}</textarea><div class="row" style="margin-top:12px"><button class="p" data-a="copy">Copier l'export</button></div>${msg()}</section>`;
@@ -718,7 +758,7 @@ const install = () => installed || APP === 'demo' ? '' : `<section><h2>Installer
 addEventListener('beforeinstallprompt', e => { e.preventDefault(); prompt0 = e; if (db) draw(); });
 
 // ---- actions ----
-const paper = (c, html) => { const e = $('.sheet'); e.className = 'sheet ' + c; e.innerHTML = html; const im = [...e.querySelectorAll('img')]; Promise.all(im.map(x => x.decode().catch(() => 0))).then(() => window.print()); };
+const paper = (c, html, avant) => { const e = $('.sheet'); e.className = 'sheet ' + c; e.innerHTML = html; const im = [...e.querySelectorAll('img')]; Promise.all(im.map(x => x.decode().catch(() => 0))).then(() => { avant?.(e); window.print(); }); };
 function step(k) { const a = faits(runN()); run.log.push(k); const b = faits(runN()); note = b > a ? `Palier ${b} validé !` : ''; navigator.vibrate?.(b > a ? [60, 60, 60] : 25); keepRun(); }
 const field = id => ($(id)?.value || '').trim();
 const confirmed = (k, v) => { if (draft.sure === k + ',' + v) { delete draft.sure; return true; } draft.sure = k + ',' + v; return false; };
@@ -835,6 +875,7 @@ const A = {
   },
   async login() { note = 'Connexion…'; say(note); try { note = await db.login(field('#mail'), $('#pw').value) ? '' : 'Compte sans droit enseignant.'; } catch (e) { note = /auth\//.test(e.code) ? 'Adresse ou mot de passe incorrect, ou pas de réseau.' : errTxt(e); } if (db.teacher) await loadProf(); },
   async logout() { suivi?.(); suivi = null; await db.logout(); P.people = []; P.old = []; },
+  ran(v) { P.an = +v; },
   async refresh() { await loadTests(); await loadProf(); note = 'Données à jour.'; },
   async newgroup() { const n = field('#n-group').slice(0, 40); if (!n) { note = 'Donnez un nom au groupe.'; return; } const an = num(field('#n-an')); if (!Number.isInteger(an) || an < 2000 || an > 2100) { note = "Entrez l'année sur quatre chiffres."; return; } const id = code22(), g = { name: n, pub: code22(), at: Date.now(), an }; await db.set('groups/' + id, g); P.groups.push({ ...g, id }); P.gid = id; ls.set('cp-group', id); draft = {}; note = `Groupe « ${n} » créé.`; },
   async add1() {
@@ -884,8 +925,16 @@ const A = {
   copy() { const c = $('#csv'); navigator.clipboard?.writeText(c.value).then(() => say('Export copié.'), () => { c.select(); say('Copie refusée : le texte est sélectionné, copiez-le au clavier.'); }); return true; },
   url() { const u = field('#url'); if (u && !/^https:\/\/\S+$/.test(u)) { note = "L'adresse doit commencer par https://"; return; } ls.set('cp-url', u && !/\/([^/]*\.html)?$/.test(u.replace(/^https:\/\/[^/]+$/, '$&/')) ? u + '/' : u.replace(/^https:\/\/[^/]+$/, '$&/')); note = 'Adresse enregistrée.'; },
   bil(v) { note = ''; P.qr = { kind: 'bil', id: v }; scrollTo(0, 0); },
+  pfiche() { paper('fas', ficheT(test(P.ed || cur)), ajuste); return true; },
   pbil() { paper('bils', sheet(me, stats?.name || '')); return true; }, pbils() { paper('bils', inGroup().filter(p => p.res.length).map(p => sheet(p, gname())).join('')); return true; },
-  print() { if (!base()) { note = "Renseignez d'abord l'adresse de l'appli dans Paramètres."; return; } paper('', inGroup().map(p => card(nomDe(p) || p.ident || 'Participant n° ' + p.num, `${gname()}, ${p.ident && nomDe(p) ? p.ident : 'n° ' + p.num}`, 'ind', p.code)).join('')); return true; },
+  qrpdf(v) {
+    if (!base()) { note = "Renseignez d'abord l'adresse de l'appli dans Paramètres."; return; }
+    const g = P.groups.find(x => x.id === P.gid), t = `${g.name}, ${anGr(g)}`, tm = v === 'team', a = document.createElement('a'), L = tm ? P.teams.filter(x => x.group === P.gid).map(x => ({ titre: x.name, sous: `${t}, ${x.members.length} participant${x.members.length > 1 ? 's' : ''}`, code: x.key }))
+      : inGroup().map(p => ({ titre: nomDe(p) || p.ident || 'Participant n° ' + p.num, sous: `${t}, ${p.ident && nomDe(p) ? p.ident : 'n° ' + p.num}`, code: p.code }));
+    a.href = URL.createObjectURL(pdfQR(`STAPS Fit, QR codes${tm ? ' des Teams' : ''} : ${t}`, tm ? 'team' : 'ind', L));
+    a.download = `QR codes ${tm ? 'Teams ' : ''}${g.name} ${anGr(g)}.pdf`.replace(/[\\/:*?"<>|]/g, '-'); document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+    note = `PDF créé : ${L.length} QR code${L.length > 1 ? 's' : ''}. ${tm ? "Chaque code permet de saisir les résultats d'une Team : gardez-le pour sa tablette." : "Chaque code ouvre l'espace d'un participant : remettez à chacun le sien seulement."}`;
+  },
   async reset(v) { if (!confirmed('reset', v)) return; db.reset(); clear(); await loadTests(); await loadProf(); note = 'Données de départ rétablies.'; },
   async as(c) { await loadMe(c); location.hash = 'individuel'; return true; }, async asteam(k) { await loadTeam(k); location.hash = 'team'; return true; },
   async install() { prompt0.prompt(); await prompt0.userChoice; prompt0 = null; }
@@ -912,6 +961,7 @@ document.addEventListener('change', e => {
   else if (d.t === 'dom') later(async () => { const t = test(P.ed || cur), o = tests.find(y => y !== t && x.value && y.dom === x.value); if (o) { o.dom = ''; await db.patch('tests/' + o.id, { dom: '' }); note = `« ${o.n} » ne figure plus dans le bilan.`; } t.dom = x.value; await db.patch('tests/' + t.id, { dom: t.dom }); });
   else if (d.t) { const t = test(P.ed || cur); t[d.t] = d.t === 'tr' ? +x.value : d.t === 'low' ? !!x.value : x.value.slice(0, 5000); db.patch('tests/' + t.id, { [d.t]: t[d.t] }); say('Enregistré.'); }
   else if (x.id === 'csvfile') { if (x.files[0]) later(() => importCsv(x.files[0])); }
+  else if (x.id === 'rsx') later(() => { P.sx = x.value; });
   else if (x.id === 'gid') later(() => { P.gid = x.value; P.qr = null; ls.set('cp-group', P.gid); });
   else if (d.team) later(async () => { const t = P.teams.find(y => y.id === d.team); t.members = x.checked ? [...t.members, d.code] : t.members.filter(c => c !== d.code); await db.patch('teams/' + t.id, { members: t.members }); await syncTeam(t); });
   else if (d.p) { const p = mates[d.p], t = test(cur), raw = labels(t).map((_, j) => $(`#p-${d.p}-${j}`).value); later(async () => {
