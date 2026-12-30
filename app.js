@@ -338,7 +338,7 @@ function liveView() {
 <div class="jg" role="img" aria-label="Palier ${g.p} : ${g.k} trajets sur ${g.of}">${Array.from({ length: g.of }, (_, i) => `<i class="${i < g.k || g.p === PAL.length ? 'on' : ''}"></i>`).join('')}</div>
 <div class="ps" aria-hidden="true">${PAL.map((_, i) => `<span class="${i < g.p ? 'on' : i === g.p ? 'now' : ''}">${i}</span>`).join('')}</div>
 <div class="duo"><div><div class="big">${dist(m)}</div>distance</div><div><div class="big" id="rt">${mmss(runMs())}</div>temps</div></div>
-<p class="rec" role="status">${L ? '<b class="off">1 retard : au prochain, le test est terminé.</b>' : note ? esc(note) : rec ? (m > rec.tries[1] ? 'Record personnel battu !' : `Record personnel à battre : ${dist(rec.tries[1])}, encore ${dist(rec.tries[1] - m)}`) : ''}</p>
+<p class="rec" role="status">${L ? '<b class="off">1 retard : au prochain, le test est terminé.</b>' : note ? esc(note) : aff() === 'rien' ? '' : rec ? (m > rec.tries[1] ? 'Record personnel battu !' : `Record personnel à battre : ${dist(rec.tries[1])}, encore ${dist(rec.tries[1] - m)}`) : ''}</p>${affRec() ? `<p class="rec rg">${recTxt(p, t)}</p>` : ''}
 ${run.t0 ? `<button class="p go" data-a="rtr">Trajet validé<small>20 m</small></button><div class="q duo2"><button data-a="rlate" class="${L ? 'lt1' : ''}">${L ? '2e retard : fin du test' : 'Retard'}</button><button data-a="rundo" ${run.log.length ? '' : 'disabled'}>Annuler</button></div>${regles(t)}<button class="end" data-a="rend">Terminer le test</button>` : '<button class="p go" data-a="rstart">Démarrer<small>avec la bande-son</small></button>'}</div>`;
 }
 // ---- bande-son du test navette (appli Prof) : le MP3 de l'équipe, gardé sur l'appareil, ou des bips créés par l'appli ----
@@ -400,18 +400,28 @@ const score = (t, a) => { if (t.mode !== 'hands') return best(t, a); const [d, n
 const virg = x => String(x).replace('.', ',').replace('-', '−');
 const mes = (x, t) => `${fmt(x, t).replace('-', '−')} ${unit(t, x)}`;
 const essRec = (p, t) => best(t, p.res.filter(r => r.test === t.id && r.ok && r.id !== ess.rid).map(r => r.v));
-const seuils = (p, t) => { const a = (t[pop]?.[p.sex] || []).map(h => h.s); return a.length === 4 && a.every(x => x != null) ? a : null; };
+// Affichage pendant les mesures, choisi dans Profil ou Team et gardé sur l'appareil : rien, seuils, records, tout
+const AFFS = [['rien', 'Rien'], ['seuils', 'Seuils'], ['records', 'Records'], ['tout', 'Records et seuils']];
+const aff = () => { const k = ls.get('cp-affiche'); return AFFS.some(x => x[0] === k) ? k : 'seuils'; };
+const affRec = () => ['records', 'tout'].includes(aff());
+const gens = p => p.sex === 'F' ? 'femmes' : 'hommes';
+// Record général du test pour le genre du participant, sans nom ; null s'il n'est pas connu
+const recGen = (p, t) => affRec() && p.sex ? best(t, ((view() === 'team' ? tstats : stats)?.rec || []).filter(x => x.t === t.id && x.s === p.sex).map(x => x.v)) : null;
+const recTxt = (p, t) => { const g = recGen(p, t); return !affRec() || !p.sex ? '' : g === null ? `Pas encore de record ${gens(p)}.` : `Record ${gens(p)} : ${mes(g, t)}`; };
+const affView = () => `<section class="narrow affs"><h2>Pendant les mesures</h2><p>Choisissez ce qui s'affiche quand vous passez un test.</p><div class="ag">${AFFS.map(([k, l]) => { const S = k === 'seuils' || k === 'tout', R = k === 'records' || k === 'tout'; return `<button data-a="affi" data-v="${k}" aria-pressed="${aff() === k}"><svg viewBox="0 0 100 34" aria-hidden="true">${k === 'rien' ? '<path class="g" d="M42 22h16"/>' : (S ? [0, 40, 52, 62, 70, 100].slice(0, 5).map((x, i, A) => `<rect class="n${i + 1}" x="${x}" y="18" width="${(A[i + 1] ?? 100) - x}" height="12"/>`).join('') : '<rect class="n1" x="0" y="18" width="100" height="12"/>') + (R ? '<path class="r" d="M84 3v15"/>' : '')}</svg><span>${l}</span></button>`; }).join('')}</div><p class="ap">${{ rien: 'Seulement la mesure, sans aucun repère.', seuils: 'Les cinq niveaux du barème et ma performance.', records: 'Le record du test pour le genre du participant, sans nom, et ma performance.', tout: 'Les cinq niveaux, le record du test pour le genre du participant, sans nom, et ma performance.' }[aff()]}</p></section>`;
+const seuils = (p, t) => { if (aff() === 'rien' || aff() === 'records') return null;  const a = (t[pop]?.[p.sex] || []).map(h => h.s); return a.length === 4 && a.every(x => x != null) ? a : null; };
 const niveau = (t, s, v) => 1 + s.filter(x => v === x || mieux(t, v, x)).length;
 const enCours = v => { const i = ess.t.indexOf(null); return ess.t.map((x, j) => j === i ? v : x); };
 function essMsg() {
+  if (aff() === 'rien') return ess.v === null && !ess.t0 && !MES[ess.id].chrono ? 'Entrez la mesure.' : '';
   const p = jumper(), t = test(ess.id), C = MES[ess.id], v = ess.v, s = seuils(p, t), rec = essRec(p, t), top = best(t, [score(t, ess.t), rec]);
   if (t.mode === 'hands') return gripMsg(t, s, rec);
-  if (ess.t0) return top === null ? '' : `À battre : ${mes(top, t)}`;
-  if (v === null) return C.avant && ess.t[0] === null ? C.avant : top !== null ? `À battre : ${mes(top, t)}` : C.fixe ? '' : 'Touchez le dessin ou entrez la mesure.';
+  if (ess.t0) return top === null ? '' : `Ma performance à battre : ${mes(top, t)}`;
+  if (v === null) return C.avant && ess.t[0] === null ? C.avant : top !== null ? `Ma performance à battre : ${mes(top, t)}` : C.fixe ? '' : 'Touchez le dessin ou entrez la mesure.';
   const k = s && niveau(t, s, v), d = C.pas < .1 ? 100 : C.pas < 1 ? 10 : 1, reste = k && k < 5 ? Math.ceil(Math.abs(s[k - 1] - v) * d - 1e-6) / d : 0;
-  return [top !== null && mieux(t, v, top) ? (rec !== null && mieux(t, v, rec) ? 'Record personnel battu !' : 'Meilleur essai !') : '', k ? `Niveau ${k}${reste ? `, encore ${virg(reste)} ${t.u} pour le niveau ${k + 1}.` : ' !'}` : '', C.dist ? `Moyenne : ${(C.dist / v * 3.6).toLocaleString('fr-FR', { maximumFractionDigits: 1 })} km/h.` : ''].filter(Boolean).join(' ') || (top !== null ? `À battre : ${mes(top, t)}` : '');
+  return [top !== null && mieux(t, v, top) ? (rec !== null && mieux(t, v, rec) ? 'Record personnel battu !' : 'Meilleur essai !') : '', k ? `Niveau ${k}${reste ? `, encore ${virg(reste)} ${t.u} pour le niveau ${k + 1}.` : ' !'}` : '', C.dist ? `Moyenne : ${(C.dist / v * 3.6).toLocaleString('fr-FR', { maximumFractionDigits: 1 })} km/h.` : ''].filter(Boolean).join(' ') || (top !== null ? `Ma performance à battre : ${mes(top, t)}` : '');
 }
-function gripMsg(t, s, rec) {
+function gripMsg(t, s, rec) {   // appelé seulement si des repères sont affichés
   const i = ess.t.indexOf(null), a = enCours(ess.v), autre = mains(t, a)[1 - i % 2], m = score(t, a);
   if (ess.v === null) return `${i % 2 ? 'Main non dominante' : 'Main dominante'}, essai ${i < 2 ? 1 : 2} : entrez les kilos ou glissez sur la jauge.`;
   if (m === null) return `${mes(ess.v, t)} avec cette main. La moyenne viendra avec l'autre main.`;
@@ -419,16 +429,22 @@ function gripMsg(t, s, rec) {
   return `Moyenne ${mes(m, t)}${rec !== null && m > rec ? ', record personnel battu !' : '.'}${k ? ` Niveau ${k}${but ? `. Niveau ${k + 1} à ${mes(but, t)} avec cette main` : ' !'}` : ''}`;
 }
 const pos = a => { const { min, max } = MES[ess.id], x = (Math.min(max, Math.max(min, a)) - min) / (max - min) * 100; return +(test(ess.id).low ? 100 - x : x).toFixed(2); };   // à droite = meilleur
+// Repères au-dessus de l'échelle : record général en haut, ma performance en dessous
+function reperes(rec, gen, p) {
+  const f = (v, txt, k, cote) => v === null ? '' : `<span class="fl ${k}" style="left:${pos(v)}%"><b style="transform:translateX(-${cote ? 100 : pos(v)}%)${cote ? ';padding-right:6px' : ''}">${txt}</b></span>`;
+  return f(gen, `Record ${gens(p)}`, 'gr') + f(rec, 'Ma performance', '', gen !== null && pos(rec ?? 0) > 32);
+}
 // Échelle du barème, avec le repère de la mesure (ou de la moyenne)
 function sol(v, seul) {   // seul : une seule main mesurée, repère provisoire
   const p = jumper(), t = test(ess.id), C = MES[ess.id], s = seuils(p, t), z = s ? [0, ...s.map(pos), 100] : [0, 100];
   return `<div class="sol">${z.slice(1).map((b, i) => `<i class="n${s ? i + 1 : 0}" style="left:${z[i]}%;right:${100 - b}%">${s && b - z[i] > 5 ? i + 1 : ''}</i>`).join('')}${v !== null ? `<u class="${seul ? 'pv1' : ''}" style="left:${pos(v)}%"></u>` : ''}</div><div class="reg" aria-hidden="true">${C.rep.map(m => `<span style="left:${pos(m)}%">${C.ech(m)}</span>`).join('')}</div>`;
 }
 function dessin(v) {
-  const p = jumper(), t = test(ess.id), C = MES[ess.id], fin = !ess.t.includes(null), b = best(t, ess.t), rec = essRec(p, t), fl = rec !== null ? `<span class="fl" style="left:${pos(rec)}%">Record</span>` : '';
+  const p = jumper(), t = test(ess.id), C = MES[ess.id], fin = !ess.t.includes(null), b = best(t, ess.t), rec = essRec(p, t), gen = recGen(p, t), fl = reperes(rec, gen, p);
+  if (aff() === 'rien') return '';
   if (C.vue === 'mains') {
     const i = ess.t.indexOf(null), a = enCours(v);
-    return `<div class="hd">${mains(t, a).map((x, h) => `<div class="${i >= 0 && i % 2 === h ? 'cur' : ''}"><span>${h ? 'Main non dominante' : 'Main dominante'}</span><b>${x !== null ? mes(x, t) : '–'}</b><p><i style="width:${x !== null ? pos(x) : 0}%"></i></p></div>`).join('')}</div>${sol(score(t, a) ?? best(t, mains(t, a)), score(t, a) === null)}`;
+    return `<div class="hd">${mains(t, a).map((x, h) => `<div class="${i >= 0 && i % 2 === h ? 'cur' : ''}"><span>${h ? 'Main non dominante' : 'Main dominante'}</span><b>${x !== null ? mes(x, t) : '–'}</b><p><i style="width:${x !== null ? pos(x) : 0}%"></i></p></div>`).join('')}</div>${affRec() ? `<div class="air mk">${fl}</div>` : ''}${sol(score(t, a) ?? best(t, mains(t, a)), score(t, a) === null)}`;
   }
   let haut = '';
   if (C.vue === 'arc') {
@@ -436,10 +452,11 @@ function dessin(v) {
     haut = `<div class="air"><svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">${ess.t.map(a => arc(a, a === b ? 'top' : 'old')).join('')}${arc(v, 'cur')}</svg>${fl}</div>`;
   } else if (C.vue === 'boite') {
     const x = v ?? (fin ? b : null), z = pos(0);
-    haut = `<div class="air bo"><p style="left:${z}%"></p><span style="left:${z}%">Pieds</span>${x !== null ? `<i style="width:${pos(x)}%"></i>` : ''}${fl}</div>`;
-  } else if (C.vue === 'course' && !fin) {
+    haut = `<div class="air bo ${gen !== null ? 'r3' : ''}"><p style="left:${z}%"></p><span class="${rec > 0 ? 'av' : ''}" style="left:${z}%">Pieds</span>${x !== null ? `<i style="width:${pos(x)}%"></i>` : ''}${fl}</div>`;
+  } else if (C.vue === 'course' && affRec() && !ess.t0) haut = `<div class="air mk">${fl}</div>`;
+  else if (C.vue === 'course' && !fin) {
     const g = best(t, [b, rec]);
-    haut = `<div class="lane"><span>Départ</span><span>Arrivée</span>${g !== null ? `<i id="gh" data-g="${g}" style="left:0"><small>${g === rec ? 'Record' : 'À battre'}</small></i>` : ''}</div>`;
+    haut = `<div class="lane ${gen !== null ? 'l2' : ''}"><span>Départ</span><span>Arrivée</span>${g !== null ? `<i id="gh" data-g="${g}" style="left:0"><small>Ma performance</small></i>` : ''}${gen !== null ? `<i class="gr" data-g="${gen}" style="left:0"><small>Record ${gens(p)}</small></i>` : ''}</div>`;
   }
   return haut + sol(v ?? (fin && C.vue !== 'arc' ? b : null));
 }
@@ -450,11 +467,11 @@ function essView() {
   const t = test(ess.id), p = jumper(), C = MES[ess.id], i = ess.t.indexOf(null), b = score(t, ess.t), H = t.mode === 'hands', M2 = H ? mains(t, ess.t) : [b, b], s = seuils(p, t), rec = essRec(p, t), un = t.tr === 1;
   if (C.vue === 'equi' && i >= 0) return equiView(t, s);
   const top = essTop() + (un ? '' : `<div class="es">${ess.t.map((x, j) => `<div class="${j === i ? 'now' : ''} ${typeof x === 'number' && x === M2[j % 2] ? 'top' : ''}"><small>${C.noms?.[j] || `Essai ${j + 1}`}</small><b>${j === i ? '…' : x === null ? '–' : x === 'N' ? 'Nul' : virg(x)}</b></div>`).join('')}</div>`);
-  if (i < 0) return `<div class="live fin">${top}<div class="mr"><div class="big">${b !== null ? `${fmt(b, t).replace('-', '−')} <small>${esc(unit(t, b))}</small>` : C.vide}</div>${b !== null ? `<p>${H ? 'Moyenne des deux mains' : un ? 'Résultat' : 'Meilleur essai'}${s ? `, niveau ${niveau(t, s, b)} sur 5` : ''}</p>` : ''}${b !== null && rec !== null ? `<p class="rec">${mieux(t, b, rec) ? `Record personnel battu de ${mes(Math.abs(+(b - rec).toFixed(2)), t)} !` : `Record personnel : ${mes(rec, t)}`}</p>` : ''}</div><div id="pi" class="pi fixe">${dessin(null)}</div>
+  if (i < 0) return `<div class="live fin">${top}<div class="mr"><div class="big">${b !== null ? `${fmt(b, t).replace('-', '−')} <small>${esc(unit(t, b))}</small>` : C.vide}</div>${b !== null ? `<p>${H ? 'Moyenne des deux mains' : un ? 'Résultat' : 'Meilleur essai'}${s ? `, niveau ${niveau(t, s, b)} sur 5` : ''}</p>` : ''}${b !== null && rec !== null && aff() !== 'rien' ? `<p class="rec">${mieux(t, b, rec) ? `Record personnel battu de ${mes(Math.abs(+(b - rec).toFixed(2)), t)} !` : `Record personnel : ${mes(rec, t)}`}</p>` : ''}</div><div id="pi" class="pi fixe">${dessin(null)}</div>
 <button class="p go" data-a="equit">${view() === 'team' ? 'Participant suivant' : 'Terminer'}</button>${C.vue === 'equi' ? `<div class="q"><button data-a="eqfix" data-v="-1" ${b ? '' : 'disabled'}>− 1 perte</button><button data-a="eqfix" data-v="1">+ 1 perte</button><button data-a="eredo">Refaire</button></div>` : '<div class="q duo2"><button data-a="eundo">Corriger le dernier essai</button><button data-a="eredo">Refaire le test</button></div>'}${msg()}</div>`;
   const plus = `${C.tenir ? '<button data-a="etenir" id="srr">Chrono 3 s</button>' : ''}${C.signe ? '<button data-a="esign" aria-label="Changer le signe">+ / −</button>' : ''}`;
   return `<div class="live">${top}<div class="pv mv"><button data-a="eadj" data-v="-1" aria-label="Un peu moins">−</button><label><input id="ev" inputmode="decimal" autocomplete="off" aria-label="Mesure en ${esc(t.u)}" placeholder="–" style="width:${C.larg}ch" ${ess.t0 ? 'readonly' : ''} value="${ess.v !== null ? virg(ess.v) : ''}"><span>${esc(t.u)}</span></label><button data-a="eadj" data-v="1" aria-label="Un peu plus">+</button></div>
-<div id="pi" class="pi ${C.fixe ? 'fixe' : ''}">${dessin(ess.v)}</div><p class="rec" id="em" role="status">${essMsg()}</p>
+<div id="pi" class="pi ${C.fixe ? 'fixe' : ''}">${dessin(ess.v)}</div><p class="rec" id="em" role="status">${essMsg()}</p>${affRec() ? `<p class="rec rg">${recTxt(p, t)}</p>` : ''}
 <div id="gb" class="gb">${goBtn()}</div>${regles(t)}<div class="q q${2 + !!C.tenir + !!C.signe}">${plus}<button data-a="enul">${C.nul}</button><button data-a="eundo" id="eun" ${i || ess.v !== null ? '' : 'disabled'}>Annuler</button></div>${msg()}</div>`;
 }
 // Flamant : une minute d'équilibre cumulée, le chrono s'arrête à chaque perte
@@ -463,7 +480,7 @@ const eqMsg = (t, s) => { if (!s) return ''; const k = niveau(t, s, ess.n), r = 
 function equiView(t, s) {
   const x = eqSecs(), go = ess.t0, deb = x || ess.n;
   return `<div class="live">${essTop()}<div class="duo eq"><div><div class="big" id="et">${Math.ceil(LIMIT - x)}</div>secondes à tenir</div><div><div class="big">${ess.n}</div>perte${ess.n > 1 ? 's' : ''} d'équilibre</div></div>
-<div class="jt"><i id="ej" style="width:${x / LIMIT * 100}%"></i></div><div id="pi" class="pi fixe">${sol(ess.n)}</div><p class="rec" role="status">${eqMsg(t, s)}</p>
+<div class="jt"><i id="ej" style="width:${x / LIMIT * 100}%"></i></div>${aff() === 'rien' ? '' : `<div id="pi" class="pi fixe">${affRec() ? `<div class="air mk">${reperes(essRec(jumper(), t), recGen(jumper(), t), jumper())}</div>` : ''}${sol(ess.n)}</div>`}<p class="rec" role="status">${eqMsg(t, s)}</p>${affRec() ? `<p class="rec rg">${recTxt(jumper(), t)}</p>` : ''}
 ${go ? '<button class="p go stop" data-a="eqperte">Perte d\'équilibre<small>le chrono s\'arrête</small></button>' : `<button class="p go" data-a="eqgo">${deb ? 'Reprendre' : 'Démarrer'}<small>${deb ? 'une fois la position retrouvée' : "quand l'assistant est lâché"}</small></button>`}${regles(t)}
 <div class="q duo2"><button data-a="eqmoins" ${ess.n ? '' : 'disabled'}>Retirer une perte</button><button data-a="eredo" ${deb ? '' : 'disabled'}>Recommencer</button></div>${msg()}</div>`;
 }
@@ -477,7 +494,7 @@ function essChrono() {
       if (x >= LIMIT) { clearInterval(essTick); ess.el = LIMIT * 1000; ess.t0 = 0; awake(false); sonne(); act(() => essPut(ess.n)); }
       return;
     }
-    const x = (performance.now() - ess.t0) / 1000, e = $('#ev'), g = $('#gh'); if (e) e.value = x.toFixed(1).replace('.', ','); if (g) g.style.left = Math.min(100, x / g.dataset.g * 100) + '%';
+    const x = (performance.now() - ess.t0) / 1000, e = $('#ev'); if (e) e.value = x.toFixed(1).replace('.', ','); document.querySelectorAll('.lane i').forEach(g => { g.style.left = Math.min(100, x / g.dataset.g * 100) + '%'; g.classList.toggle('deb', x / g.dataset.g < .5); });
   }, 50);
 }
 const sonne = () => { try { const c = newCtx(); bip(c, c.currentTime + .02, 1175, .5); setTimeout(() => c.close(), 1200); } catch (e) { /* sans son */ } navigator.vibrate?.([80, 60, 80]); };
@@ -503,13 +520,12 @@ function pisteX(e) { const b = $('#pi').getBoundingClientRect(), C = MES[ess.id]
 // Consignes en dessins si le texte est celui de la fiche d'origine, sinon le texte de l'enseignant
 const net = x => (x || '').replace(/\s+/g, ' ').trim();
 const illus = t => net(t.cons) && net(t.cons) === net(window.CP_FICHES?.[t.id]?.cons) ? window.CP_DESSINS?.[t.id] || '' : '';
-const consignes = t => illus(t) ? `${illus(t)}<details class="txt"><summary>Lire le texte complet</summary>${rich(t.cons)}${figs(t)}</details>` : '';
-const help = t => `<div class="veil" data-a="aide"></div><div class="aide" role="dialog" aria-label="Consignes"><button data-a="aide">Fermer</button><h2>${esc(t.n)}</h2>${t.but ? `<p class="but">${esc(t.but)}</p>` : ''}${consignes(t) || rich(t.cons || "Les consignes de ce test restent à écrire dans l'appli Prof, onglet Tests.") + figs(t)}</div>`;
+const help = t => `<div class="veil" data-a="aide"></div><div class="aide" role="dialog" aria-label="Consignes"><button data-a="aide">Fermer</button><h2>${esc(t.n)}</h2>${t.but ? `<p class="but">${esc(t.but)}</p>` : ''}${illus(t) || rich(t.cons || "Les consignes de ce test restent à écrire dans l'appli Prof, onglet Tests.") + figs(t)}</div>`;
 // Consignes rappelées avant le premier essai de chaque participant ; les règles de validation sont sous le bouton de validation
 // Consignes avant le test. Individuel : à chaque passage. Team : une seule fois, à l'ouverture de l'atelier, avant la liste des participants.
 let lire = null;   // { a : action à lancer ensuite } ou { eq : 1 } dans Team
 const aLire = (a, v) => { const t = a === 'rgo' ? test('nav') : test(cur); if (!t.cons || lire?.lu || view() === 'team') return false; lire = { a, v }; aide = false; scrollTo(0, 0); return true; };
-const lireView = () => { const t = lire.a === 'rgo' ? test('nav') : test(cur), eq = lire.eq; return `<div class="live lire${illus(t) ? ' ill' : ''}"><div class="lt"><b>${esc(eq ? team.name : nomOuNum(me))}</b><button data-a="lnon" class="x">Fermer</button></div><h2 class="tp">${pic(t)}<span>${esc(t.n)}</span></h2><h3>Consignes</h3>${consignes(t) || rich(t.cons) + figs(t)}<div class="bas"><button class="p go" data-a="loui">${eq ? 'Démarrer<small>choisir un participant</small>' : "J'ai lu les consignes<small>passer au test</small>"}</button></div></div>`; };
+const lireView = () => { const t = lire.a === 'rgo' ? test('nav') : test(cur), eq = lire.eq; return `<div class="live lire${illus(t) ? ' ill' : ''}"><div class="lt"><b>${esc(eq ? team.name : nomOuNum(me))}</b><button data-a="lnon" class="x">Fermer</button></div><h2 class="tp">${pic(t)}<span>${esc(t.n)}</span></h2><h3>Consignes</h3>${illus(t) || rich(t.cons) + figs(t)}<div class="bas"><button class="p go" data-a="loui">${eq ? 'Démarrer<small>choisir un participant</small>' : "J'ai lu les consignes<small>passer au test</small>"}</button></div></div>`; };
 const ATT = '<svg class="att" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.2 22 20.6H2z" fill="#f5a300" stroke="#f5a300" stroke-width="2.4" stroke-linejoin="round"/><path d="M12 9.4v5.2" fill="none" stroke="#151515" stroke-width="2.4" stroke-linecap="round"/><circle cx="12" cy="18" r="1.45" fill="#151515"/></svg>';
 const regles = t => t.stop ? `<div class="regl"><b>${ATT}Règles de validation</b>${rich(t.stop)}</div>` : '';
 const head = t => `<div class="ht"><h3>${esc(t.n)}</h3><button class="i" data-a="aide" aria-label="Consignes">i</button></div>${t.but ? `<p class="but obj">${esc(t.but)}</p>` : ''}`;
@@ -612,7 +628,7 @@ const IV = {
 ${me.sex ? '' : '<p>Sans le sexe, le bilan ne peut pas donner vos niveaux.</p>'}
 <label class="c"><input type="checkbox" id="me-consent" data-m="consent" ${me.consent ? 'checked' : ''}><span>J'accepte que mes résultats servent, sans mon numéro ni mon code, aux comparaisons du groupe et à la base anonyme.</span></label>${msg()}
 <label class="c"><input type="checkbox" id="me-aff" data-aff="1" ${me.id?.aff ? 'checked' : ''}><span>J'accepte que mon prénom et mon nom soient affichés dans les records, visibles par tous les groupes. Sinon, mes records restent anonymes.</span></label>
-<div class="row" style="margin-top:14px"><button class="p" data-a="itab" data-v="tests">Passer mes tests</button></div></section>${install()}`;
+<div class="row" style="margin-top:14px"><button class="p" data-a="itab" data-v="tests">Passer mes tests</button></div></section>${affView()}${install()}`;
   },
   // Tuiles, sans résultat ; un appui ouvre la fiche du test
   tests() {
@@ -667,7 +683,7 @@ const V = {
     const ins = mates.filter(nomDe);
     if (ttab === 'team') return `${nv}<section class="narrow"><h2>${esc(team.name)}</h2><p class="tinf">${tstats?.name ? `<b>${esc(tstats.name)}</b>, ` : ''}${ins.length ? `${ins.length} participant${ins.length > 1 ? 's' : ''}` : "les noms des participants ne sont pas encore saisis"}</p>
 ${ins.length ? `<table class="tme"><thead><tr><th>Nom</th><th>Prénom</th><th>Genre</th></tr></thead><tbody>${ins.map(p => `<tr><td><b>${esc(p.id.nom || '–')}</b></td><td>${esc(p.id.prenom || '–')}</td><td>${p.sex === 'F' ? 'Femme' : p.sex === 'H' ? 'Homme' : '–'}</td></tr>`).join('')}</tbody></table>` : ''}
-<button class="p go" data-a="ttab" data-v="ateliers">Voir les ateliers</button></section>`;
+<button class="p go" data-a="ttab" data-v="ateliers">Voir les ateliers</button></section>${affView()}`;
     const nb = x => mates.filter(p => etat(p, x) === 'fait').length, fini = tests.filter(x => mates.length && nb(x) === mates.length).length;
     if (!fi) return `${nv}<section><h2>${esc(team.name)}</h2><p>${fini} atelier${fini > 1 ? 's' : ''} sur ${tests.length} terminé${fini > 1 ? 's' : ''}</p>${note ? msg() : ''}<div class="tus">${tests.map(x => { const n = nb(x), tous = mates.length && n === mates.length, c = n || mates.some(p => etat(p, x) === 'cours'); return tuile(x, tous ? 'fait' : c ? 'cours' : 'afaire', `<span class="seg" aria-hidden="true">${mates.map((_, i) => `<i class="${i < n ? 'on' : ''}"></i>`).join('')}</span><small>${tous ? COCHE + ' Tous passés' : n ? `${n} sur ${mates.length} passé${n > 1 ? 's' : ''}` : c ? 'En cours' : 'À passer'}</small>`); }).join('')}</div></section>
 <section><h2>Avancement de la Team</h2>${matrix(mates)}</section>${install()}`;
@@ -897,6 +913,7 @@ const A = {
   async rsave() { const p = runner(), t = test('nav'), m = runN() * TRAJET; await addResult(p, t, run.pal, run.ok, APP === 'team' || (APP === 'demo' && view() === 'team') ? 'team' : 'individuel', [run.pal, m, Math.round(runMs() / 1000), run.log.filter(x => !x).length]); note = `${nomOuNum(p)} : ${run.pal} ${unit(t, run.pal)}, ${dist(m)}, enregistré.`; run = null; keepRun(); },
   rquit() { if ((run.t0 || run.log.length) && !confirmed('rquit', '1')) return; awake(false); run = null; clear(); keepRun(); runClock(); },
   cur(v) { manual = false; clear(); cur = v; fi = true; if (view() === 'team') { lire = test(v).cons ? { eq: 1 } : null; scrollTo(0, 0); } }, fermer() { manual = false; clear(); fi = false; },
+  affi(v) { ls.set('cp-affiche', v); },
   ttab(v) { clear(); fi = false; ttab = v; scrollTo(0, 0); },
   itab(v) { note = ''; fi = false; itab = v; scrollTo(0, 0); }, tab(v) { clear(); P.tab = v; P.qr = null; P.refus = null; }, ed(v) { note = ''; P.ed = v; }, noqr() { P.qr = null; },
   go() {
