@@ -489,7 +489,7 @@ v30:'<circle cx="28" cy="27" r="14"/><path d="M28 27l5-6M28 13V7M23 7h10M4 20h7M
 sit:'<circle cx="17" cy="12" r="4.5"/><path d="M8 38c0-10 3-17 9-19l14 9M8 38h30M38 38V22"/>',
 fla:'<circle cx="24" cy="8" r="4.5"/><path d="M24 13v14M24 27v13M24 27l9 5-6 6M13 20l11-2 11 2M10 42h28"/>',
 smbt:'<circle cx="35" cy="12" r="7"/><path d="M29 9c4 2 8 2 12 0M6 6v36M12 40h26M12 40V26l12-6M12 26"/><circle cx="13" cy="19" r="4"/>',
-terrain:'<rect x="4" y="10" width="40" height="28" rx="2"/><path d="M24 10v28M8 24h26l-5-5M34 24l-5 5"/>',
+terrain:'<g transform="translate(0 1.5)"><path d="M23 33H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2H43a2 2 0 0 1 2 2V25.5M23 4V33M3 14a4.5 4.5 0 0 1 0 9M45 14a4.5 4.5 0 0 0 0 9"/><circle cx="23" cy="18.5" r="4.2"/><circle cx="34.5" cy="33" r="8"/><path d="M34.5 25V21M32 21h5M34.5 33l3-3.5"/><path d="M34.5 8.4h.01M34.5 12.4h.01M34.5 16.4h.01"/></g>',
 autre:'<circle cx="24" cy="24" r="17"/><path d="M16 24l6 7 11-14"/>'};
 const pic = t => `<svg class="pic" viewBox="0 0 48 48" aria-hidden="true">${PICS[t.id] || PICS.autre}</svg>`, COCHE = '<svg class="co" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 8.5l3.5 4 7.5-9"/></svg>';
 const court = t => t.id === 'sit' ? t.n : NAMES[t.id] || t.n;
