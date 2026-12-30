@@ -71,7 +71,10 @@ let db, note = '', draft = {}, el = 0, t0 = 0, tick = 0, busy = false;
 let tests = [], cur = '', me = null, stats = null, team = null, mates = [], itab = 'tests', ttab = 'team', tstats = null, rf = { t: '', y: '', g: '', s: '' };
 let P = { tab: 'resultats', gid: ls.get('cp-group'), groups: [], teams: [], people: [], old: [], archives: [], ed: '', qr: null };
 const say = m => { note = m; const e = $('.msg'); if (e) e.textContent = m; };
-const errTxt = e => /permission/i.test(e?.code || e?.message) ? 'Accès refusé : le QR a peut-être été renouvelé.' : /unavailable|offline/i.test(e?.code || e?.message) ? 'Pas de réseau : réessayez une fois connecté.' : 'Erreur : ' + (e?.code || e?.message || e);
+// Séance terminée : stats/{pub}.lock = heure du verrouillage posée par l'enseignant (0 ou absent = saisie ouverte). Les règles Firestore l'appliquent aussi.
+const FERME = 'Séance terminée : les résultats ne sont plus modifiables.';
+const verrou = () => view() === 'team' ? !!tstats?.lock : view() === 'individuel' && !!stats?.lock;
+const errTxt = e => e === FERME || (/permission/i.test(e?.code || e?.message) && verrou()) ? FERME : /permission/i.test(e?.code || e?.message) ? 'Accès refusé : le QR a peut-être été renouvelé.' : /unavailable|offline/i.test(e?.code || e?.message) ? 'Pas de réseau : réessayez une fois connecté.' : 'Erreur : ' + (e?.code || e?.message || e);
 const test = id => tests.find(t => t.id === id) || tests[0];
 const fmt = (v, t) => v.toLocaleString('fr-FR', { minimumFractionDigits: t.dec, maximumFractionDigits: Math.max(t.dec, 2) });
 const unit = (t, v) => Math.abs(v) < 2 ? t.u.replace(/^(palier|perte)s$/, '$1') : t.u;
@@ -89,12 +92,23 @@ const opt = (a, v) => a.map(x => { const [k, l] = Array.isArray(x) ? x : [x, x |
 const sansBar = t => +!Object.values(t.lv || {}).some(L => L.some(h => h.s != null));
 const loadTests = async () => { tests = (await db.list('tests')).sort((a, b) => sansBar(a) - sansBar(b) || a.rank - b.rank); for (const t of tests) { t.lvs ??= window.CP_LEVELS_STAPS?.[t.id]; if (t.id === 'sit' && t.lv?.H?.[2]?.s === 9.2) t.lv.H[2].s = 9.8; if (t.id === 'terrain' && !net(t.cons)) { t.cons = TESTS.terrain.cons; t.src ||= TESTS.terrain.src; } if (t.id === 'smbt' && !net(t.place)) t.place = TESTS[t.id].place; for (const k of ['cons', 'stop', 'place']) if (t.id === 'nav' && t[k] === window.CP_ANCIEN?.[k]) t[k] = TESTS.nav[k]; } if (!tests.some(t => t.id === cur)) cur = tests[0]?.id || ''; };
 const loadPerson = async c => { const p = await db.get('profiles/' + c); if (!p || !p.active) return null; p.code = c; [p.res, p.id] = await Promise.all([db.list(`profiles/${c}/results`), db.get('names/' + c).catch(() => null)]); return p; };
-async function loadMe(c) { me = await loadPerson(c); stats = me ? await db.get('stats/' + me.pub).catch(() => null) : null; if (me && !me.sex) itab = 'profil'; }
-async function loadTeam(k) { team = await db.get('teamAccess/' + k); mates = team ? (await Promise.all(team.members.map(c => loadPerson(c).catch(() => null)))).filter(Boolean).sort((a, b) => a.num - b.num) : []; tstats = mates[0] ? await db.get('stats/' + mates[0].pub).catch(() => null) : null; }
+async function loadMe(c) { me = await loadPerson(c); stats = me ? await db.get('stats/' + me.pub).catch(() => null) : null; if (me && !me.sex) itab = 'profil'; suivreSeance('individuel', me?.pub); }
+async function loadTeam(k) { team = await db.get('teamAccess/' + k); mates = team ? (await Promise.all(team.members.map(c => loadPerson(c).catch(() => null)))).filter(Boolean).sort((a, b) => a.num - b.num) : []; tstats = mates[0] ? await db.get('stats/' + mates[0].pub).catch(() => null) : null; suivreSeance('team', mates[0]?.pub); }
+// L'enseignant ferme ou rouvre la saisie : l'appli déjà ouverte suit aussitôt. Une course en cours est gardée et reprend si la saisie est rouverte dans l'heure.
+const seances = {};
+function suivreSeance(k, pub) {
+  seances[k]?.(); seances[k] = pub && db.watchDoc('stats/' + pub, x => {
+    const o = k === 'team' ? tstats : stats, change = !!o?.lock !== !!x.lock; if (k === 'team') tstats = x; else stats = x;
+    if (!change || view() !== k) return;
+    if (x.lock) { ess = null; lire = null; alerte = null; fi = false; manual = false; clear(); awake(false); } else { note = 'La saisie est rouverte.'; if (run && !(run.t0 && Date.now() - run.t0 < 36e5)) run = null; }
+    draw();
+  });
+}
 async function loadProf() {
-  const [g, tm, pr, rs, ar, nm] = await Promise.all([db.list('groups'), db.list('teams'), db.list('profiles'), db.all('results'), db.list('archives'), db.list('names').catch(() => [])]), noms = Object.fromEntries(nm.map(x => [x.id, x]));
+  const [g, tm, pr, rs, ar, nm, sc] = await Promise.all([db.list('groups'), db.list('teams'), db.list('profiles'), db.all('results'), db.list('archives'), db.list('names').catch(() => []), db.list('stats')]), noms = Object.fromEntries(nm.map(x => [x.id, x]));
   P.archives = ar;
   P.groups = g.sort((a, b) => a.at - b.at); P.teams = tm;
+  for (const x of P.groups) x.lock = sc.find(y => y.id === x.pub)?.lock || 0;
   const all = pr.map(p => ({ ...p, code: p.id, id: noms[p.id] || null, res: rs.filter(r => r.path.split('/')[1] === p.id) })).sort((a, b) => a.num - b.num);
   P.people = all.filter(p => p.active); P.old = all.filter(p => !p.active);   // anciens titulaires d'un numéro : restent dans la base anonyme
   if (!P.groups.some(x => x.id === P.gid)) P.gid = P.groups[0]?.id || '';
@@ -116,7 +130,7 @@ async function publish() {
   for (const g of P.groups) {
     const v = {}, ppl = P.people.filter(p => p.group === g.id);
     for (const t of tests) { const a = values(ppl, t.id).sort((x, y) => x - y); if (a.length >= MIN_STATS) v[t.id] = a; }
-    const sig = JSON.stringify([v, g.name, rec, att]); if (g.sig !== sig) { g.sig = sig; await db.set('stats/' + g.pub, { v, name: g.name, rec, att, at: Date.now() }); }
+    const sig = JSON.stringify([v, g.name, rec, att]); if (g.sig !== sig) { g.sig = sig; await db.pose('stats/' + g.pub, { v, name: g.name, rec, att, at: Date.now() }); }
   }
 }
 // ---- identité, à part des résultats ----
@@ -253,8 +267,8 @@ async function publishRef() {
   await db.set('refs/base', { label: 'Base anonyme', t });
 }
 const syncTeam = t => db.set('teamAccess/' + t.key, { name: t.name, members: t.members });
-const addResult = async (p, t, v, ok, by, tries, o, muet) => { const d = { test: t.id, v, ok, at: Date.now(), by, ...(tries ? { tries } : {}) }, id = `${t.id}-${d.at}`; await db.set(`profiles/${p.code}/results/${id}`, d); const r = { ...d, id }; p.res.push(r); if (!muet) guette(p, t, r, o); };
-const delResult = async (p, r) => { await db.del(`profiles/${p.code}/results/${r.id}`); p.res = p.res.filter(x => x !== r); };
+const addResult = async (p, t, v, ok, by, tries, o, muet) => { if (verrou()) throw FERME; const d = { test: t.id, v, ok, at: Date.now(), by, ...(tries ? { tries } : {}) }, id = `${t.id}-${d.at}`; await db.set(`profiles/${p.code}/results/${id}`, d); const r = { ...d, id }; p.res.push(r); if (!muet) guette(p, t, r, o); };
+const delResult = async (p, r) => { if (verrou()) throw FERME; await db.del(`profiles/${p.code}/results/${r.id}`); p.res = p.res.filter(x => x !== r); };
 
 // ---- QR codes ----
 const embedded = self !== top;
@@ -620,16 +634,18 @@ ${[1, 2, 3, 4, 5].map(k => `<text class="k" x="194" y="${176 - k * 27}" text-anc
 
 // ---- écrans ----
 const gate = (what, id) => `<section class="gate"><h2>Ouvrir ${what}</h2><p>Scannez le QR code remis par votre enseignant avec l'appareil photo. Vous pouvez aussi saisir le code inscrit sous le QR.</p><label>Lien ou code<input id="gate" autocomplete="off" autocapitalize="off" spellcheck="false"></label><button class="p" data-a="open" data-v="${id}">Ouvrir</button>${msg()}</section>`;
+const CADENAS = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7.5a4 4 0 0 1 8 0V11"/></svg>';
+const bandeau = () => verrou() ? `<p class="ferme" role="status">${CADENAS}<span><b>Séance terminée, consultation uniquement.</b> Les résultats ne peuvent plus être modifiés.</span></p>` : '';
 // Les quatre rubriques de l'appli Individuel
 const IV = {
   records: () => recView(stats?.rec, stats?.at),
   profil() {
     return `<section class="narrow"><h2>Mon profil</h2><p>${nomDe(me) ? `<b>${esc(nomDe(me))}</b>, p` : 'P'}articipant n° ${esc(me.num)}${stats?.name ? `, ${esc(stats.name)}` : ''}${me.ident ? `, code <b>${esc(me.ident)}</b>` : ''}. </p>
-<div class="f" style="margin-top:18px"><label>Tranche d'âge<select id="me-age" data-m="age">${opt(AGES, me.age)}</select></label><label>Sexe (pour le barème)<select id="me-sex" data-m="sex">${opt(['', 'F', 'H'], me.sex)}</select></label></div>
+<div class="f" style="margin-top:18px"><label>Tranche d'âge<select id="me-age" data-m="age" ${verrou() && me.sex ? 'disabled' : ''}>${opt(AGES, me.age)}</select></label><label>Sexe (pour le barème)<select id="me-sex" data-m="sex" ${verrou() && me.sex ? 'disabled' : ''}>${opt(['', 'F', 'H'], me.sex)}</select></label></div>
 ${me.sex ? '' : '<p>Sans le sexe, le bilan ne peut pas donner vos niveaux.</p>'}
 <label class="c"><input type="checkbox" id="me-consent" data-m="consent" ${me.consent ? 'checked' : ''}><span>J'accepte que mes résultats servent, sans mon numéro ni mon code, aux comparaisons du groupe et à la base anonyme.</span></label>${msg()}
 <label class="c"><input type="checkbox" id="me-aff" data-aff="1" ${me.id?.aff ? 'checked' : ''}><span>J'accepte que mon prénom et mon nom soient affichés dans les records, visibles par tous les groupes. Sinon, mes records restent anonymes.</span></label>
-<div class="row" style="margin-top:14px"><button class="p" data-a="itab" data-v="tests">Passer mes tests</button></div></section>${affView()}${install()}`;
+<div class="row" style="margin-top:14px">${verrou() ? '<button class="p" data-a="itab" data-v="resultats">Voir mes résultats</button>' : '<button class="p" data-a="itab" data-v="tests">Passer mes tests</button>'}</div></section>${verrou() ? '' : affView()}${install()}`;
   },
   // Tuiles, sans résultat ; un appui ouvre la fiche du test
   tests() {
@@ -637,7 +653,7 @@ ${me.sex ? '' : '<p>Sans le sexe, le bilan ne peut pas donner vos niveaux.</p>'}
     const go = (a, l) => `<button class="p go" data-a="${a}">${l}</button>`, bas = autre => `<div class="row" style="margin-top:12px">${autre}<button data-a="man">Saisir à la main</button>${r ? '<button data-a="undo">Effacer mon dernier résultat</button>' : ''}</div>${msg()}`;
     const plein = MES[t.id] && t.id !== 'nav' && essais(me, t).every(x => x !== null);
     return `<section><h2>Mes tests</h2><p>${n} test${n > 1 ? 's' : ''} sur ${tests.length} fait${n > 1 ? 's' : ''}</p>${fi || !note ? '' : msg()}<div class="tus">${tests.map(x => tuile(x, E[x.id], `<small>${ETATS[E[x.id]]}</small>`)).join('')}</div>
-${fi ? `<div class="veil" data-a="fermer"></div><div class="fiche" role="dialog" aria-modal="true" aria-label="${esc(t.n)}">${tete(t, `<small class="${e}">${ETATS[e]}</small>`)}${t.id === 'nav' && !manual ? go('rgo', r ? 'Repasser le test' : 'Commencer le test') + bas('') : MES[t.id] && !manual ? (e === 'cours' ? go('ego', 'Continuer le test') : go('erep', e === 'fait' ? 'Repasser le test' : 'Commencer le test')) + bas(plein ? '<button data-a="ego">Corriger mes essais</button>' : '') : `${chrono(t, true)}
+${fi ? `<div class="veil" data-a="fermer"></div><div class="fiche" role="dialog" aria-modal="true" aria-label="${esc(t.n)}">${tete(t, `<small class="${e}">${ETATS[e]}</small>`)}${verrou() ? (r ? `<div class="mr"><div class="big">${fmt(r.v, t).replace('-', '−')} <small>${esc(unit(t, r.v))}</small></div><p>${r.ok ? 'Résultat enregistré' : '<span class="off">Hors protocole</span>'}</p></div>` : '<p>Pas de résultat pour ce test.</p>') : t.id === 'nav' && !manual ? go('rgo', r ? 'Repasser le test' : 'Commencer le test') + bas('') : MES[t.id] && !manual ? (e === 'cours' ? go('ego', 'Continuer le test') : go('erep', e === 'fait' ? 'Repasser le test' : 'Commencer le test')) + bas(plein ? '<button data-a="ego">Corriger mes essais</button>' : '') : `${chrono(t, true)}
 <div class="f">${labels(t).map((l, i) => `<label>${l}${t.mode === 'loss' ? '' : ` (${esc(t.u)})`}<input id="try-${i}" data-try="${i}" autocomplete="off" value="${esc(draft[i] ?? '')}"></label>`).join('')}</div>
 <label class="c"><input type="checkbox" id="resp" ${draft.ok ? 'checked' : ''}><span>Protocole respecté</span></label>
 <div class="row"><button class="p" data-a="save">Enregistrer le résultat</button>${r ? '<button data-a="undo">Effacer mon dernier résultat</button>' : ''}</div>${msg()}${regles(t)}`}<button class="fe" data-a="fermer">Fermer</button></div>` : ''}</section>`;
@@ -653,7 +669,7 @@ ${fi ? `<div class="veil" data-a="fermer"></div><div class="fiche" role="dialog"
       return `<ul class="tr">${T.map((x, k) => x === null || x === '' ? '' : `<li class="${best.includes(k) ? 'on' : ''}"><small>${L[k]}</small>${x === 'N' ? 'Nul' : fmt(x, t)}</li>`).join('')}</ul>${t.mode === 'hands' ? '<p class="pe1">Résultat : moyenne du meilleur essai de chaque main</p>' : ''}`;
     };
     return `<section class="narrow"><h2>Mes résultats</h2><p>${n} test${n > 1 ? 's' : ''} sur ${tests.length} passé${n > 1 ? 's' : ''}.</p><ul class="rs">${tests.map(t => { const H = me.res.filter(r => r.test === t.id).sort((a, b) => b.at - a.at), r = H[0];
-      return `<li class="${r ? '' : 'vide'}"><div class="rh"><div><h3>${esc(t.n)}</h3><small>${r ? jour(r) : 'À passer'}</small></div>${r ? `<div class="rv">${val(r, t)}</div>` : ''}</div>${r ? `${r.ok ? '' : '<p class="off">Hors protocole</p>'}${ess(r, t)}` : ''}${H.length > 1 ? `<details><summary>${H.length - 1} passage${H.length > 2 ? 's' : ''} précédent${H.length > 2 ? 's' : ''}</summary>${H.slice(1).map(h => `<p><span>${jour(h)}${h.ok ? '' : ', hors protocole'}</span><span>${val(h, t)}</span></p>`).join('')}</details>` : ''}</li>`; }).join('')}</ul></section>`;
+      return `<li class="${r ? '' : 'vide'}"><div class="rh">${pic(t)}<div><h3>${esc(t.n)}</h3><small>${r ? jour(r) : 'À passer'}</small></div>${r ? `<div class="rv">${val(r, t)}</div>` : ''}</div>${r ? `${r.ok ? '' : '<p class="off">Hors protocole</p>'}${ess(r, t)}` : ''}${H.length > 1 ? `<details><summary>${H.length - 1} passage${H.length > 2 ? 's' : ''} précédent${H.length > 2 ? 's' : ''}</summary>${H.slice(1).map(h => `<p><span>${jour(h)}${h.ok ? '' : ', hors protocole'}</span><span>${val(h, t)}</span></p>`).join('')}</details>` : ''}</li>`; }).join('')}</ul></section>`;
   },
   bilan() {
     return `<section>${sheet(me, stats?.name || '')}${embedded ? '' : '<div class="row" style="margin-top:14px;justify-content:center"><button class="p" data-a="pbil">Imprimer ou enregistrer en PDF</button></div>'}</section>`;
@@ -673,21 +689,22 @@ const ptabs = () => [['tests', 'Tests'], ['resultats', 'Résultats'], ['records'
 const V = {
   individuel() {
     if (!me) return gate('mon espace', 'c');
-    return `<nav class="sub four n5" aria-label="Rubriques">${[['profil', 'Profil'], ['tests', 'Tests'], ['resultats', 'Résultats'], ['bilan', 'Bilan'], ['records', 'Records']].map(([k, l]) => `<button data-a="itab" data-v="${k}" aria-pressed="${itab === k}">${l}</button>`).join('')}</nav>${tests.length || itab === 'profil' ? IV[itab]() : '<section><p>Votre enseignant n\'a pas encore préparé les tests.</p></section>'}`;
+    return `${bandeau()}<nav class="sub four n5" aria-label="Rubriques">${[['profil', 'Profil'], ['tests', 'Tests'], ['resultats', 'Résultats'], ['bilan', 'Bilan'], ['records', 'Records']].map(([k, l]) => `<button data-a="itab" data-v="${k}" aria-pressed="${itab === k}">${l}</button>`).join('')}</nav>${tests.length || itab === 'profil' ? IV[itab]() : '<section><p>Votre enseignant n\'a pas encore préparé les tests.</p></section>'}`;
   },
   team() {
     if (!team) return gate("l'espace Team", 't');
     const t = test(cur);
-    const nv = `<nav class="sub four nt" aria-label="Rubriques">${[['team', 'Team'], ['ateliers', 'Ateliers'], ['records', 'Records']].map(([k, l]) => `<button data-a="ttab" data-v="${k}" aria-pressed="${ttab === k}">${l}</button>`).join('')}</nav>`;
+    const nv = `${bandeau()}<nav class="sub four nt" aria-label="Rubriques">${[['team', 'Team'], ['ateliers', 'Ateliers'], ['records', 'Records']].map(([k, l]) => `<button data-a="ttab" data-v="${k}" aria-pressed="${ttab === k}">${l}</button>`).join('')}</nav>`;
     if (ttab === 'records') return nv + recView(tstats?.rec, tstats?.at);
     // Seuls les participants inscrits avec leur nom ; sans nom, ils restent dans les ateliers sous leur numéro
     const ins = mates.filter(nomDe);
     if (ttab === 'team') return `${nv}<section class="narrow"><h2>${esc(team.name)}</h2><p class="tinf">${tstats?.name ? `<b>${esc(tstats.name)}</b>, ` : ''}${ins.length ? `${ins.length} participant${ins.length > 1 ? 's' : ''}` : "les noms des participants ne sont pas encore saisis"}</p>
 ${ins.length ? `<table class="tme"><thead><tr><th>Nom</th><th>Prénom</th><th>Genre</th></tr></thead><tbody>${ins.map(p => `<tr><td><b>${esc(p.id.nom || '–')}</b></td><td>${esc(p.id.prenom || '–')}</td><td>${p.sex === 'F' ? 'Femme' : p.sex === 'H' ? 'Homme' : '–'}</td></tr>`).join('')}</tbody></table>` : ''}
-<button class="p go" data-a="ttab" data-v="ateliers">Voir les ateliers</button></section>${affView()}`;
+<button class="p go" data-a="ttab" data-v="ateliers">Voir les ateliers</button></section>${verrou() ? '' : affView()}`;
     const nb = x => mates.filter(p => etat(p, x) === 'fait').length, fini = tests.filter(x => mates.length && nb(x) === mates.length).length;
     if (!fi) return `${nv}<section><h2>${esc(team.name)}</h2><p>${fini} atelier${fini > 1 ? 's' : ''} sur ${tests.length} terminé${fini > 1 ? 's' : ''}</p>${note ? msg() : ''}<div class="tus">${tests.map(x => { const n = nb(x), tous = mates.length && n === mates.length, c = n || mates.some(p => etat(p, x) === 'cours'); return tuile(x, tous ? 'fait' : c ? 'cours' : 'afaire', `<span class="seg" aria-hidden="true">${mates.map((_, i) => `<i class="${i < n ? 'on' : ''}"></i>`).join('')}</span><small>${tous ? COCHE + ' Tous passés' : n ? `${n} sur ${mates.length} passé${n > 1 ? 's' : ''}` : c ? 'En cours' : 'À passer'}</small>`); }).join('')}</div></section>
 <section><h2>Avancement de la Team</h2>${matrix(mates)}</section>${install()}`;
+    if (verrou()) return `${nv}<section class="narrow"><button class="ret" data-a="fermer">‹ Tous les ateliers</button>${tete(t)}<table class="tme"><thead><tr><th>Participant</th><th>Résultat</th></tr></thead><tbody>${mates.map(p => { const r = last(p, t.id); return `<tr><td><b>${esc(nomOuNum(p))}</b></td><td>${r ? `${esc(mes(r.v, t))}${r.ok ? '' : '<br><span class="off">Hors protocole</span>'}` : 'Pas de résultat'}</td></tr>`; }).join('')}</tbody></table></section>`;
     const qui = (p, a, plus = '') => { const e = etat(p, t); return `<button class="${e}" data-a="${a}" data-v="${esc(p.code)}"><b>${esc(nomOuNum(p))}</b><small>${e === 'afaire' ? 'À passer' : ETATS[e]}</small>${plus}</button>`; };
     return `${nv}<section><button class="ret" data-a="fermer">‹ Tous les ateliers</button>
 ${t.id === 'nav' && !manual ? `${tete(t)}<p>Qui court ?</p><div class="who">${mates.map(p => qui(p, 'rgo')).join('')}</div>${msg()}<button data-a="man">Saisir à la main</button></section>` : MES[t.id] && !manual ? `${tete(t)}<p>${MES[t.id].qui}</p><div class="who">${mates.map(p => { const a = essais(p, t), n = a.filter(x => x !== null).length; return qui(p, 'ego', t.tr > 1 && n && n < t.tr ? `<span class="pts" role="img" aria-label="${n} essai${n > 1 ? 's' : ''} sur ${t.tr}">${a.map(x => `<i class="${x === null ? '' : x === 'N' ? 'nul' : 'on'}"></i>`).join('')}</span>` : ''); }).join('')}</div>${msg()}<button data-a="man">Saisir à la main</button></section>` : `<div class="cols"><div class="pan">${tete(t)}${chrono(t)}${t.mode === 'loss' ? `<div class="bar"><label>Participant<select id="who" data-d="who">${opt([['', 'Choisir'], ...mates.map(p => [String(p.num), nomOuNum(p)])], String(draft.who ?? ''))}</select></label><button class="p" data-a="tloss">Enregistrer pour ce participant</button></div>` : ''}</div>
@@ -742,13 +759,15 @@ ${pops.map(([k, l]) => `<section class="fa-k"><h4>${l}</h4>${aSeuils(t, k) ? `${
 };
 // Avant l'impression : la plus grande taille de texte qui tient sur la page (hauteur = 1,41 fois la largeur, marges de l'imprimante comprises)
 const ajuste = e => { e.classList.add('mes'); e.querySelectorAll('.fa').forEach(a => { const b = a.querySelector('.fa-b'), H = a.offsetWidth * 1.41; a.style.minHeight = '0'; let z = 1.3; do { b.style.zoom = z; } while (a.offsetHeight > H - 20 && (z = Math.round((z - .02) * 100) / 100) >= .5); a.style.minHeight = ''; }); e.classList.remove('mes'); };
+// Un interrupteur par groupe affiché : il bascule tout le groupe d'un coup
+const lockView = C => `<section class="lk"><h2>Fin de séance</h2><p>Activez l'interrupteur pour passer tout le groupe en consultation uniquement, dans les applis individuelle et Team. Chacun garde l'accès à ses résultats et à son bilan, sans pouvoir les modifier.</p><div class="sws">${C.G.map(g => `<button class="sw" role="switch" aria-checked="${!!g.lock}" data-a="lock" data-v="${esc(g.id)}"><i aria-hidden="true"></i><span><b>${esc(g.name)}</b><small>${g.lock ? 'Consultation uniquement' : 'Saisie ouverte'}</small></span></button>`).join('')}</div></section>`;
 const PV = {
   records: () => attenteView() + recView(recTop(recRows(true))),
   resultats() {
     const C = choix(), g = C.ppl, bar = `<nav class="sub ans" aria-label="Année">${annees().map(y => `<button data-a="ran" data-v="${y}" aria-pressed="${y === C.y}">${y}</button>`).join('')}</nav><div class="bar"><label>Groupe<select id="rgr" ${C.L.length ? '' : 'disabled'}>${opt(C.L.length ? [...(C.L.length > 1 ? [['', 'Tous les groupes']] : []), ...C.L.map(x => [x.id, x.name])] : [['', 'Aucun']], C.g?.id || '')}</select></label><label>Genre<select id="rsx">${opt([['', 'Tous'], ['F', 'Femmes'], ['H', 'Hommes']], P.sx || '')}</select></label><button data-a="refresh">Actualiser</button></div>`;
     if (!C.L.length) return `${bar}<section><h2>Résultats</h2><p>Aucun groupe en ${C.y}. Créez-le ou importez-le dans Membres.</p>${msg()}</section>`;
     const all = g.flatMap(p => tests.map(t => last(p, t.id)).filter(Boolean)), tot = g.length * tests.length;
-    return `${bar}<section><h2>${C.g ? 'Résultats du groupe' : `Résultats de la promotion ${C.y}`}</h2>${C.g ? '' : `<p>${esc(C.L.map(x => x.name).join(', '))}</p>`}<div class="kp"><div><div class="big">${g.length}</div>participants</div><div><div class="big">${tot ? Math.round(all.length / tot * 100) : 0} %</div>des tests passés</div><div><div class="big">${all.filter(r => !r.ok).length}</div>hors protocole</div></div>
+    return `${bar}${lockView(C)}<section><h2>${C.g ? 'Résultats du groupe' : `Résultats de la promotion ${C.y}`}</h2>${C.g ? '' : `<p>${esc(C.L.map(x => x.name).join(', '))}</p>`}<div class="kp"><div><div class="big">${g.length}</div>participants</div><div><div class="big">${tot ? Math.round(all.length / tot * 100) : 0} %</div>des tests passés</div><div><div class="big">${all.filter(r => !r.ok).length}</div>hors protocole</div></div>
 ${popChoix()}<p class="hx">Couleur : niveau de chaque participant, selon le barème de son genre. Triangle : médiane. À droite, les meilleurs résultats. Seuls comptent les participants ayant donné leur accord, sans les résultats hors protocole.</p>${tests.map(t => strip(t, retenus(g, t.id), g.length <= 20)).join('')}</section><section><h2>Avancement</h2>${C.g ? matrix(g) : matrixG(C.L, g)}</section>${msg()}`;
   },
   membres() {
@@ -913,7 +932,7 @@ const A = {
   radj(v) { run.pal = Math.max(0, Math.min(PAL.length - 1, run.pal + +v)); keepRun(); },
   async rsave() { const p = runner(), t = test('nav'), m = runN() * TRAJET; await addResult(p, t, run.pal, run.ok, APP === 'team' || (APP === 'demo' && view() === 'team') ? 'team' : 'individuel', [run.pal, m, Math.round(runMs() / 1000), run.log.filter(x => !x).length]); note = `${nomOuNum(p)} : ${run.pal} ${unit(t, run.pal)}, ${dist(m)}, enregistré.`; run = null; keepRun(); },
   rquit() { if ((run.t0 || run.log.length) && !confirmed('rquit', '1')) return; awake(false); run = null; clear(); keepRun(); runClock(); },
-  cur(v) { manual = false; clear(); cur = v; fi = true; if (view() === 'team') { lire = test(v).cons ? { eq: 1 } : null; scrollTo(0, 0); } }, fermer() { manual = false; clear(); fi = false; },
+  cur(v) { manual = false; clear(); cur = v; fi = true; if (view() === 'team') { lire = test(v).cons && !verrou() ? { eq: 1 } : null; scrollTo(0, 0); } }, fermer() { manual = false; clear(); fi = false; },
   affi(v) { ls.set('cp-affiche', v); },
   ttab(v) { clear(); fi = false; ttab = v; scrollTo(0, 0); },
   itab(v) { note = ''; fi = false; itab = v; scrollTo(0, 0); }, tab(v) { clear(); P.tab = v; P.qr = null; P.refus = null; }, ed(v) { note = ''; P.ed = v; }, noqr() { P.qr = null; },
@@ -939,6 +958,7 @@ const A = {
   async login() { note = 'Connexion…'; say(note); try { note = await db.login(field('#mail'), $('#pw').value) ? '' : 'Compte sans droit enseignant.'; } catch (e) { note = /auth\//.test(e.code) ? 'Adresse ou mot de passe incorrect, ou pas de réseau.' : errTxt(e); } if (db.teacher) await loadProf(); },
   async logout() { suivi?.(); suivi = null; await db.logout(); P.people = []; P.old = []; },
   ran(v) { P.an = +v; P.rg = ''; },
+  async lock(v) { const g = P.groups.find(x => x.id === v), at = g.lock ? 0 : Date.now(); await db.pose('stats/' + g.pub, { lock: at, name: g.name }); g.lock = at; note = ''; },
   async refresh() { await loadTests(); await loadProf(); note = 'Données à jour.'; },
   async newgroup() { const n = field('#n-group').slice(0, 40); if (!n) { note = 'Donnez un nom au groupe.'; return; } const an = num(field('#n-an')); if (!Number.isInteger(an) || an < 2000 || an > 2100) { note = "Entrez l'année sur quatre chiffres."; return; } const id = code22(), g = { name: n, pub: code22(), at: Date.now(), an }; await db.set('groups/' + id, g); P.groups.push({ ...g, id }); P.gid = id; ls.set('cp-group', id); draft = {}; note = `Groupe « ${n} » créé.`; },
   async add1() {
@@ -1037,12 +1057,13 @@ document.addEventListener('change', e => {
 
 const view = () => APP !== 'demo' ? APP : ['individuel', 'team', 'prof'].includes(location.hash.slice(1)) ? location.hash.slice(1) : 'individuel';
 function draw() {
+  if (verrou()) { ess = null; lire = null; alerte = null; }
   const f = document.activeElement?.id; if (run && (view() === 'prof' || !runner())) run = null;
   if (lire && (view() === 'prof' || (view() === 'team') !== !!lire.eq)) lire = null;
   if (son && view() !== 'prof') sonStop(); if (alerte && (view() === 'prof' || !(view() === 'team' ? mates : [me]).includes(alerte.p))) alerte = null;
   if (ess && (view() === 'prof' || !jumper())) ess = null;
-  if (view() === 'individuel' && (run || ess)) fi = false;   // au retour du test : les tuiles, avec le message
-  document.body.classList.toggle('fige', fi && view() === 'individuel' && itab === 'tests'); document.body.classList.toggle('running', !!(run || son || ess || lire)); $('#app').innerHTML = (son ? sonView() : run ? liveView() : ess ? essView() : lire ? lireView() : accueil() + V[view()]()) + (aide && view() !== 'prof' ? help(run ? test('nav') : test(cur)) : '') + (alerte ? alerteView() : ''); profAlerte();
+  if (view() === 'individuel' && ((run && !verrou()) || ess)) fi = false;   // au retour du test : les tuiles, avec le message
+  document.body.classList.toggle('fige', fi && view() === 'individuel' && itab === 'tests'); document.body.classList.toggle('running', !!((run && !verrou()) || son || ess || lire)); $('#app').innerHTML = (son ? sonView() : run && !verrou() ? liveView() : ess ? essView() : lire ? lireView() : accueil() + V[view()]()) + (aide && view() !== 'prof' ? help(run && !verrou() ? test('nav') : test(cur)) : '') + (alerte ? alerteView() : ''); profAlerte();
   document.querySelectorAll('header nav a').forEach(a => a.hash.slice(1) === view() ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'));
   if (f) document.getElementById(f)?.focus({ preventScroll: true });
 }
@@ -1055,7 +1076,7 @@ async function openFromLink() {
   await go(k, c); if (k === 'c' ? me : team) keep(k, c); else note = 'Ce QR code ne fonctionne plus. Demandez-en un nouveau.';
 }
 addEventListener('hashchange', () => act(async () => { clear(); fi = false; if (APP === 'demo') await demoLoad(); else if (APP !== 'prof') await openFromLink(); }));
-async function demoLoad() { if (view() === 'prof') await loadProf(); else { if (me) await loadMe(me.code); if (!me) await loadMe(DEMO.me); if (team) mates = (await Promise.all(team.members.map(loadPerson))).filter(Boolean); else await loadTeam(DEMO.team); } }
+async function demoLoad() { if (view() === 'prof') await loadProf(); else { if (me) await loadMe(me.code); if (!me) await loadMe(DEMO.me); if (team) { mates = (await Promise.all(team.members.map(loadPerson))).filter(Boolean); tstats = mates[0] ? await db.get('stats/' + mates[0].pub) : null; } else await loadTeam(DEMO.team); } }
 async function start(saved) {
   try {
     const cfg = APP === 'demo' ? null : window.CP_CONFIG?.FIREBASE;

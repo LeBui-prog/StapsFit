@@ -10,6 +10,16 @@ service cloud.firestore {
     function isActive(code) {
       return get(/databases/$(database)/documents/profiles/$(code)).data.active == true;
     }
+    // Séance terminée : l'appli Prof écrit l'heure du verrouillage dans stats/{pub}.lock (0 ou absent = saisie ouverte)
+    function verrou(code) {
+      let s = /databases/$(database)/documents/stats/$(get(/databases/$(database)/documents/profiles/$(code)).data.pub);
+      return exists(s) ? get(s).data.get('lock', 0) : 0;
+    }
+    // Un résultat saisi sans réseau dans les 12 h avant le verrouillage est encore accepté quand le réseau revient
+    function saisieOuverte(code, at) {
+      let v = verrou(code);
+      return v == 0 || (at <= v && at > v - 43200000);
+    }
     function validResult(d) {
       return d.keys().hasOnly(['test', 'v', 'ok', 'at', 'by', 'tries'])
         && d.keys().hasAll(['test', 'v', 'ok', 'at', 'by'])
@@ -59,12 +69,14 @@ service cloud.firestore {
         && request.resource.data.age is string && request.resource.data.age.size() <= 20
         && request.resource.data.sex in ['', 'F', 'H']
         && request.resource.data.consent is bool
+        // Séance terminée : l'accord reste modifiable ; l'âge et le sexe, qui changent le barème, seulement si le sexe manque
+        && (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['consent']) || resource.data.sex == '' || verrou(code) == 0)
       );
       match /results/{rid} {
         allow read: if isTeacher() || isActive(code);
-        allow create: if isTeacher() || (isActive(code) && validResult(request.resource.data));
+        allow create: if isTeacher() || (isActive(code) && validResult(request.resource.data) && saisieOuverte(code, request.resource.data.at));
         allow update: if isTeacher();
-        allow delete: if isTeacher() || isActive(code);
+        allow delete: if isTeacher() || (isActive(code) && verrou(code) == 0);
       }
     }
     // Nom et prénom, à part des profils et des résultats : écrits par l'enseignant.

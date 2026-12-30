@@ -24,6 +24,8 @@ window.CPStore = (() => {
       watch(name, f) { const h = e => { if (e.key === KEY && e.newValue) f(pick(s => s[s.length - 2] === name)); }; addEventListener('storage', h); return () => removeEventListener('storage', h); },
       async set(p, d) { m[p] = copy(d); save(); },
       async patch(p, d) { m[p] = { ...m[p], ...copy(d) }; save(); },
+      async pose(p, d) { m[p] = { ...m[p], ...copy(d) }; save(); },
+      watchDoc(p, f) { const h = e => { if (e.key === KEY && e.newValue && m[p]) f(copy(m[p])); }; addEventListener('storage', h); return () => removeEventListener('storage', h); },
       async del(p) { delete m[p]; save(); },
       async flush() {},
       reset() { m = seed(); if (upgrade) upgrade(m); save(); }
@@ -45,6 +47,9 @@ window.CPStore = (() => {
       watch(name, f, ko) { return db.collectionGroup(name).onSnapshot(q => f(q.docs.map(doc)), e => { console.warn('Suivi en direct interrompu', e); ko(); }); },
       async set(p, d) { send(db.doc(p).set(d)); },
       async patch(p, d) { send(db.doc(p).update(d)); },
+      // Remplace seulement les champs donnés ; crée le document s'il n'existe pas
+      async pose(p, d) { send(db.doc(p).set(d, { mergeFields: Object.keys(d) })); },
+      watchDoc(p, f) { return db.doc(p).onSnapshot(q => { if (q.exists) f(doc(q)); }, e => console.warn('Suivi de la séance interrompu', e)); },
       async del(p) { send(db.doc(p).delete()); },
       // Attend l'envoi des écritures en attente, une minute au plus (hors ligne, elles partent au retour du réseau)
       async flush() { await Promise.race([db.waitForPendingWrites(), new Promise(f => setTimeout(f, 6e4))]); },
