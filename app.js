@@ -101,14 +101,15 @@ async function loadProf() {
   for (const p of P.people) if (!p.ident) await donneCode(p);
   await publish(); await publishRef(); suivre();
 }
-// Onglet Résultats : une année, un groupe de cette année, un genre. Par défaut, la dernière année qui a des résultats
+// Onglet Résultats : une année, tous ses groupes ou un seul (P.rg), un genre. Par défaut, la dernière année qui a des résultats
 const annees = () => { const y = [2024, 2025, 2026, annee(Date.now()), ...P.groups.map(anGr)], a = Math.min(...y); return Array.from({ length: Math.max(...y) - a + 1 }, (_, i) => a + i); };
 const choix = () => {
-  const y = P.an || Math.max(...P.groups.filter(g => P.people.some(p => p.group === g.id && p.res.length)).map(anGr), 0) || 2025, L = P.groups.filter(g => anGr(g) === y), g = L.find(x => x.id === P.gid) || L[0];
-  return { y, L, g, ppl: g ? P.people.filter(p => p.group === g.id && (!P.sx || p.sex === P.sx)) : [] };
+  const y = P.an || Math.max(...P.groups.filter(g => P.people.some(p => p.group === g.id && p.res.length)).map(anGr), 0) || 2025, L = P.groups.filter(g => anGr(g) === y), g = L.find(x => x.id === P.rg) || (L.length === 1 ? L[0] : null), G = g ? [g] : L;   // g vide : toute la promotion
+  return { y, L, g, G, ppl: P.people.filter(p => G.some(x => x.id === p.group) && (!P.sx || p.sex === P.sx)) };
 };
 const inGroup = () => P.people.filter(p => p.group === P.gid);
 const values = (people, id) => people.filter(p => p.consent).map(p => last(p, id)).filter(r => r?.ok).map(r => r.v);
+const retenus = (people, id) => people.filter(p => p.consent).flatMap(p => { const r = last(p, id); return r?.ok ? [{ v: r.v, s: p.sex }] : []; });   // avec le genre, pour le niveau
 // Publie les valeurs du groupe, triées et sans code, pour les comparaisons de l'appli Individuel
 async function publish() {
   const rec = recTop(recRows(false)), att = attente().filter(x => x.p.consent || x.p.id?.aff).map(x => ({ t: x.t.id, s: x.s, v: x.v, k: x.k, at: x.at }));   // att : valeurs en cours de vérification
@@ -523,15 +524,30 @@ const etat = (p, t) => { const r = MES[t.id] && passage(p, t), n = MES[t.id] && 
 const ETATS = { fait: COCHE + ' Fait', cours: 'En cours', afaire: 'À faire' };
 const tuile = (t, e, bas) => `<button class="tu ${e}" data-a="cur" data-v="${esc(t.id)}">${pic(t)}<b>${esc(court(t))}</b>${bas}</button>`;
 const msg = () => `<p class="msg" role="status">${esc(note)}</p>`;
-// Résultats d'un groupe pour un test (appli Prof)
-function strip(t, vs) {
-  const u = esc(t.u), n = vs.length, h = `<div><b>${esc(t.n)}</b><small>${n} résultat${n > 1 ? 's' : ''} retenu${n > 1 ? 's' : ''}</small></div>`;
-  if (!n) return `<div class="strip">${h}<small>Pas encore de comparaison</small><div class="big">–</div></div>`;
-  const s = [...vs].sort((p, q) => p - q), a = s[0], b = s[n - 1], x = v => { const p = b === a ? 50 : (v - a) / (b - a) * 100; return t.low ? 100 - p : p; };
-  const md = (s[(n - 1) >> 1] + s[n >> 1]) / 2, L = t.low ? [b, a] : [a, b];
+// Résultats d'un groupe ou d'une promotion pour un test (appli Prof). R : [{ v, s }], valeur et genre.
+// Mêmes tranches dans les deux formes : un point par participant quand ils sont peu nombreux, des colonnes avec leur effectif sinon.
+const PAS = [1, 2, 5].flatMap(k => [.01, .1, 1, 10, 100].map(d => k * d)).sort((a, b) => a - b);
+const NIV = [1, 2, 3, 4, 5];
+function tranches(t, R) {
+  const V = R.map(r => r.v).sort((a, b) => a - b), a = V[0], b = V[V.length - 1], n = V.length, ent = V.every(Number.isInteger) && b - a <= 24;
+  const nb = p => Math.floor(b / p + 1e-9) - Math.floor(a / p + 1e-9) + 1, pas = PAS.find(p => (!ent || p >= 1) && nb(p) <= 12) || PAS[PAS.length - 1], lo = Math.floor(a / pas + 1e-9), N = nb(pas);
+  const C = Array.from({ length: N }, () => []); for (const r of R) C[Math.floor(r.v / pas + 1e-9) - lo].push({ ...r, l: r.s && aSeuils(t, pop) ? level(t, r.s, r.v, pop)?.[0] || 0 : 0 });
+  const md = (V[(n - 1) >> 1] + V[n >> 1]) / 2, x = (md / pas - lo + (ent ? .5 / pas : 0)) / N;
+  return { C, N, lo, pas, ent, md, x: 100 * (t.low ? 1 - x : x) };
+}
+function strip(t, R, pts) {
+  const u = esc(t.u), n = R.length, h = `<div class="rn">${pic(t)}<div><b>${esc(t.n)}</b><small>${n} résultat${n > 1 ? 's' : ''}</small></div></div>`;
+  if (!n) return `<div class="strip">${h}<small>Pas encore de résultat</small><div class="big">–</div></div>`;
+  const T = tranches(t, R), max = Math.max(...T.C.map(c => c.length)), d = T.pas < .1 ? 2 : T.pas < 1 ? 1 : 0, f = v => (Math.round(v * 100) / 100).toLocaleString('fr-FR', { minimumFractionDigits: d }).replace('-', '\u2212');
+  const nom = i => { const v = (T.lo + i) * T.pas; return T.ent ? T.pas === 1 ? f(v) : `${f(v)}-${f(v + T.pas - 1)}` : `${f(v)} à ${f(v + T.pas)}`; };
+  const col = T.C.map((c, i) => { const g = NIV.concat(0).map(l => [l, c.filter(r => r.l === l).length]).filter(x => x[1]), dit = `${nom(i)} ${u} : ${c.length} participant${c.length > 1 ? 's' : ''}${g.some(x => x[0]) ? ` (${g.map(([l, k]) => `${k} au niveau ${l}`).join(', ')})` : ''}`;
+    return `<div class="hc" ${c.length ? `title="${dit}"` : ''}>${c.length ? pts ? g.map(([l, k]) => `<i class="v${l}"></i>`.repeat(k)).join('') : `${g.map(([l, k]) => `<i class="v${l}" style="height:${k / max * 84}px"></i>`).join('')}<b>${c.length}</b>` : ''}</div>`; });
+  const lab = T.ent ? T.C.map((c, i) => `<span>${nom(i)}</span>`) : Array.from({ length: T.N + 1 }, (_, i) => `<span>${f((T.lo + i) * T.pas)}</span>`), ord = a => (t.low ? [...a].reverse() : a).join('');
+  const eff = NIV.map(l => [l, T.C.flat().filter(r => r.l === l).length]), bar = aSeuils(t, pop);
   return `<div class="strip">${h}
-  <div><div class="ln">${vs.map(v => `<i style="left:${x(v)}%"></i>`).join('')}</div><div class="ends"><span>${fmt(L[0], t)} ${u}</span><span>${fmt(L[1], t)} ${u}</span></div></div>
-  <div class="big">${fmt(md, t)} ${u}<small style="font:14px Inter">médiane</small></div></div>`;
+  <div><div class="hg ${pts ? 'pts' : ''}" role="img" aria-label="${esc(t.n)}, répartition : ${T.C.map((c, i) => `${nom(i)} ${u}, ${c.length}`).filter((x, i) => T.C[i].length).join(' ; ')}">${ord(col)}<u style="left:${T.x}%"></u></div><div class="hl ${T.ent ? '' : 'bd'} ${T.N > 8 ? 'ser' : ''}">${ord(lab)}</div>
+  <p class="nv">${bar ? eff.map(([l, k]) => `<span class="${k ? '' : 'z'}"><i class="v${l}"></i>Niv. ${l} : <b>${k}</b></span>`).join('') : `Pas de barème ${pop === 'lv' ? 'de population générale' : 'de population STAPS'} pour ce test.`}</p></div>
+  <div class="big">${fmt(T.md, t)} ${u}<small>médiane</small></div></div>`;
 }
 
 // ---- bilan individuel (modèle UFR STAPS Reims) ----
@@ -653,6 +669,8 @@ ${t.id === 'nav' && !manual ? `${tete(t)}<p>Qui court ?</p><div class="who">${ma
 ${['membres', 'teams'].includes(P.tab) ? `<div class="bar"><label>Groupe<select id="gid">${opt(P.groups.map(g => [g.id, g.name]), P.gid)}</select></label><button data-a="refresh">Actualiser</button>${embedded ? '' : P.tab === 'teams' ? `<button class="p" data-a="qrpdf" data-v="team" ${P.teams.some(t => t.group === P.gid) ? '' : 'disabled'}>PDF des QR codes des Teams</button>` : `<button class="p" data-a="qrpdf" data-v="ind" ${inGroup().length ? '' : 'disabled'}>PDF des QR codes du groupe</button>`}</div>` : ''}${PV[P.tab]()}`;
   }
 };
+// Toute la promotion : une ligne par groupe, participants ayant passé chaque test
+const matrixG = (L, ppl) => `<p>Participants ayant passé chaque test. Choisissez un groupe pour voir le détail.</p><div class="scroll"><table class="mx"><thead><tr><th>Groupe</th>${tests.map(x => `<th>${esc(x.n)}</th>`).join('')}</tr></thead><tbody>${L.map(g => { const a = ppl.filter(p => p.group === g.id); return `<tr><td style="white-space:nowrap"><b>${esc(g.name)}</b></td>${tests.map(x => `<td>${a.filter(p => last(p, x.id)).length} / ${a.length}</td>`).join('')}</tr>`; }).join('')}</tbody></table></div>`;
 const matrix = people => `<div class="scroll"><table class="mx"><thead><tr><th>N°</th>${tests.map(x => `<th>${esc(x.n)}</th>`).join('')}</tr></thead><tbody>${people.map(p => `<tr><td><b>${esc(p.num)}</b></td>${tests.map(x => { const r = last(p, x.id); return `<td>${r ? (r.ok ? 'Fait' : '<span class="off">Hors protocole</span>') : '–'}</td>`; }).join('')}</tr>`).join('')}</tbody></table></div>`;
 const sure = (k, l, ask) => `<button class="x" data-a="${k[0]}" data-v="${esc(k[1])}">${draft.sure === k.join() ? ask : l}</button>`;
 // Aide pour établir un barème : résultats collectés et valeurs qui les partagent en cinq parts égales
@@ -670,22 +688,37 @@ const CAPS = { 'Force Inf': 'Force membres inférieurs', 'Force Sup': 'Force mem
 const capacite = t => t.cap ?? (t.dom ? CAPS[t.dom] || t.dom : CAP0[t.id] || '');
 const LARGES = ['fiches/v30-1.png', 'fiches/saut-2.png'];   // schémas en longueur : sous les consignes plutôt qu'à côté
 const ficheVide = t => !['but', 'cons'].some(k => (t[k] || '').trim());
+const cadre = (t, corps) => `<div class="fw"><article class="fa"><div class="fa-h"><svg viewBox="0 0 700 220" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><path d="M0 20H330A190 190 0 0 1 520 210V400M0 58H330A152 152 0 0 1 482 210V400M0 96H330A114 114 0 0 1 444 210V400M0 134H330A76 76 0 0 1 406 210V400M0 -18H330A228 228 0 0 1 558 210V400"/></svg><div class="fa-c">${esc(capacite(t))}</div><div class="fa-t"><h3>${esc(t.n)}</h3>${pic(t)}</div></div>
+${corps}
+<p class="fa-l"><img src="icons/staps-fit-prof-192.png" alt="STAPS Fit" width="192" height="192"></p></article></div>`;
 const ficheT = t => {
   const bloc = (k, l, c = '') => (t[k] || '').trim() ? `<section class="${c}"><h4>${l}</h4>${rich(t[k])}</section>` : '', im = figs(t), bas = PF.filter(([k]) => !['but', 'cons', 'stop', 'src'].includes(k)).map(([k, l]) => bloc(k, l)).join('');
-  return `<div class="fw"><article class="fa"><div class="fa-h"><svg viewBox="0 0 700 220" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><path d="M0 20H330A190 190 0 0 1 520 210V400M0 58H330A152 152 0 0 1 482 210V400M0 96H330A114 114 0 0 1 444 210V400M0 134H330A76 76 0 0 1 406 210V400M0 -18H330A228 228 0 0 1 558 210V400"/></svg><div class="fa-c">${esc(capacite(t))}</div><div class="fa-t"><h3>${esc(t.n)}</h3>${pic(t)}</div></div>
-<div class="fa-b">${bloc('but', 'Objectif', 'fa-o')}${(t.cons || '').trim() || im ? `<div class="${im && (t.cons || '').trim() ? (LARGES.some(u => im.includes(u)) ? 'fa-1' : 'fa-2') : ''}">${bloc('cons', 'Consignes', 'fa-k')}${im.replace(/ loading="lazy"/g, '')}</div>` : ''}${bloc('stop', 'Règles de validation', 'fa-r')}${bas ? `<div class="fa-p">${bas}</div>` : ''}${ficheVide(t) ? '<p>Fiche à compléter : touchez « Modifier la fiche et le barème ».</p>' : ''}</div>
-<p class="fa-l"><img src="icons/staps-fit-prof-192.png" alt="STAPS Fit" width="192" height="192"></p></article></div>`;
+  return cadre(t, `<div class="fa-b">${bloc('but', 'Objectif', 'fa-o')}${(t.cons || '').trim() || im ? `<div class="${im && (t.cons || '').trim() ? (LARGES.some(u => im.includes(u)) ? 'fa-1' : 'fa-2') : ''}">${bloc('cons', 'Consignes', 'fa-k')}${im.replace(/ loading="lazy"/g, '')}</div>` : ''}${bloc('stop', 'Règles de validation', 'fa-r')}${bas ? `<div class="fa-p">${bas}</div>` : ''}${ficheVide(t) ? '<p>Fiche à compléter : touchez « Modifier la fiche et le barème ».</p>' : ''}</div>`);
+};
+// Fiche des seuils : même cadre que la fiche de test, un tableau et sa source par population
+const AGE18 = '18 ans, centiles 20, 40, 60 et 80', REF_ORT = 'Ortega F. B. et al. (2023). European fitness landscape for children and adolescents. British Journal of Sports Medicine, 57(5), 299-310.', REF_TOM = 'Tomkinson G. R. et al. (2018). European normative values for physical fitness in children and adolescents aged 9-17 years. British Journal of Sports Medicine, 52(22), 1445-1456.';
+const REFS = { nav: [`${AGE18}, arrondis au palier`, REF_ORT], saut: [AGE18, REF_ORT], grip: [AGE18, REF_ORT], sit: ['17 ans, centiles 20, 40, 60 et 80, moins 15 cm pour placer le zéro au niveau des pieds', REF_TOM], fla: ['17 ans, centiles 20, 40, 60 et 80', REF_TOM], v30: ['Cinq catégories de performance, âge non précisé', 'Davis B. et al. (2000). Physical Education and the Study of Sport. Londres\u00a0: Harcourt, p. 125, tableau 4.6.'] };
+const aSeuils = (t, k) => ['F', 'H'].some(x => (t[k]?.[x] || []).some(h => h.s != null));
+// La source n'est citée que si les seuils sont encore ceux du barème d'origine
+const dOrigine = (t, k) => { const o = (k === 'lvs' ? window.CP_LEVELS_STAPS : window.CP_LEVELS)?.[t.id]; return !!o && ['F', 'H'].every(x => [0, 1, 2, 3].every(i => t[k]?.[x]?.[i]?.s === o[x][i].s)); };
+const ficheS = t => {
+  const val = (h, d) => h?.s == null ? '–' : h.s.toLocaleString('fr-FR', { minimumFractionDigits: d, maximumFractionDigits: 2 }).replace('-', '\u2212');
+  const table = k => `<table class="fs"><thead><tr><td></td>${[1, 2, 3, 4, 5].map(n => `<th scope="col" class="n${n}"><small>Niveau</small> ${n}</th>`).join('')}</tr></thead><tbody>${[['F', 'Femmes'], ['H', 'Hommes']].map(([x, l]) => { const L = t[k]?.[x] || [], d = Math.max(t.dec, ...['F', 'H'].flatMap(y => (t[k]?.[y] || []).map(h => (String(h.s ?? '').split('.')[1] || '').length))); return `<tr><th scope="row">${l}</th><td><small>${t.low ? 'plus de' : 'moins de'}</small> ${val(L[0], d)}</td>${[0, 1, 2, 3].map(i => `<td>${val(L[i], d)}<small> ${t.low ? 'ou moins' : 'ou plus'}</small></td>`).join('')}</tr>`; }).join('')}</tbody></table>`;
+  const n = window.CP_REF?.t?.[t.id], src = k => !dOrigine(t, k) ? "Seuils saisis par l'enseignant." : k === 'lvs' ? `${SRC_STAPS}. Barème provisoire\u00a0: résultats L3 STAPS 2025${n ? ` (${n.F.n} femmes, ${n.H.n} hommes)` : ''}, répartis en cinq parts à peu près égales.` : `${srcGen(t)}. ${REFS[t.id] ? `${REFS[t.id][0]}.<br><cite>${REFS[t.id][1]}</cite>` : ''}`;
+  const pops = [['lv', 'Population générale'], ['lvs', 'Population STAPS']];
+  return cadre(t, `<div class="fa-b fa-s"><section class="fa-o"><h4>Seuils des niveaux</h4><p>${t.low ? 'Valeur à ne pas dépasser' : 'Valeur à atteindre'} pour chaque niveau, en ${esc({ kg: 'kilogrammes', cm: 'centimètres', m: 'mètres', s: 'secondes', pertes: "pertes d'équilibre" }[t.u] || t.u)}.</p></section>
+${pops.map(([k, l]) => `<section class="fa-k"><h4>${l}</h4>${aSeuils(t, k) ? `${table(k)}<p class="so"><b>Source :</b> ${src(k)}</p>` : `<p class="so">Pas de barème ${k === 'lv' ? 'de population générale' : 'de population STAPS'} pour ce test.</p>`}</section>`).join('')}</div>`);
 };
 // Avant l'impression : la plus grande taille de texte qui tient sur la page (hauteur = 1,41 fois la largeur, marges de l'imprimante comprises)
 const ajuste = e => { e.classList.add('mes'); e.querySelectorAll('.fa').forEach(a => { const b = a.querySelector('.fa-b'), H = a.offsetWidth * 1.41; a.style.minHeight = '0'; let z = 1.3; do { b.style.zoom = z; } while (a.offsetHeight > H - 20 && (z = Math.round((z - .02) * 100) / 100) >= .5); a.style.minHeight = ''; }); e.classList.remove('mes'); };
 const PV = {
   records: () => attenteView() + recView(recTop(recRows(true))),
   resultats() {
-    const C = choix(), g = C.ppl, bar = `<nav class="sub ans" aria-label="Année">${annees().map(y => `<button data-a="ran" data-v="${y}" aria-pressed="${y === C.y}">${y}</button>`).join('')}</nav><div class="bar"><label>Groupe<select id="gid" ${C.g ? '' : 'disabled'}>${opt(C.g ? C.L.map(x => [x.id, x.name]) : [['', 'Aucun']], C.g?.id || '')}</select></label><label>Genre<select id="rsx">${opt([['', 'Tous'], ['F', 'Femmes'], ['H', 'Hommes']], P.sx || '')}</select></label><button data-a="refresh">Actualiser</button></div>`;
-    if (!C.g) return `${bar}<section><h2>Résultats du groupe</h2><p>Aucun groupe en ${C.y}. Créez-le ou importez-le dans Membres.</p>${msg()}</section>`;
+    const C = choix(), g = C.ppl, bar = `<nav class="sub ans" aria-label="Année">${annees().map(y => `<button data-a="ran" data-v="${y}" aria-pressed="${y === C.y}">${y}</button>`).join('')}</nav><div class="bar"><label>Groupe<select id="rgr" ${C.L.length ? '' : 'disabled'}>${opt(C.L.length ? [...(C.L.length > 1 ? [['', 'Tous les groupes']] : []), ...C.L.map(x => [x.id, x.name])] : [['', 'Aucun']], C.g?.id || '')}</select></label><label>Genre<select id="rsx">${opt([['', 'Tous'], ['F', 'Femmes'], ['H', 'Hommes']], P.sx || '')}</select></label><button data-a="refresh">Actualiser</button></div>`;
+    if (!C.L.length) return `${bar}<section><h2>Résultats</h2><p>Aucun groupe en ${C.y}. Créez-le ou importez-le dans Membres.</p>${msg()}</section>`;
     const all = g.flatMap(p => tests.map(t => last(p, t.id)).filter(Boolean)), tot = g.length * tests.length;
-    return `${bar}<section><h2>Résultats du groupe</h2><div class="kp"><div><div class="big">${g.length}</div>participants</div><div><div class="big">${tot ? Math.round(all.length / tot * 100) : 0} %</div>des tests passés</div><div><div class="big">${all.filter(r => !r.ok).length}</div>hors protocole</div></div>
-<p>Chaque point est un participant ayant donné son accord. Les résultats hors protocole sont exclus.</p>${tests.map(t => strip(t, values(g, t.id))).join('')}</section><section><h2>Avancement</h2>${matrix(g)}</section>${msg()}`;
+    return `${bar}<section><h2>${C.g ? 'Résultats du groupe' : `Résultats de la promotion ${C.y}`}</h2>${C.g ? '' : `<p>${esc(C.L.map(x => x.name).join(', '))}</p>`}<div class="kp"><div><div class="big">${g.length}</div>participants</div><div><div class="big">${tot ? Math.round(all.length / tot * 100) : 0} %</div>des tests passés</div><div><div class="big">${all.filter(r => !r.ok).length}</div>hors protocole</div></div>
+${popChoix()}<p class="hx">Couleur : niveau de chaque participant, selon le barème de son genre. Triangle : médiane. À droite, les meilleurs résultats. Seuls comptent les participants ayant donné leur accord, sans les résultats hors protocole.</p>${tests.map(t => strip(t, retenus(g, t.id), g.length <= 20)).join('')}</section><section><h2>Avancement</h2>${C.g ? matrix(g) : matrixG(C.L, g)}</section>${msg()}`;
   },
   membres() {
     const bp = P.qr?.kind === 'bil' && P.people.find(p => p.code === P.qr.id);
@@ -710,7 +743,7 @@ ${L.map(t => `<div class="pan" style="margin-bottom:14px"><h3>${esc(t.name)}</h3
     const t = test(P.ed || cur); if (!t) return `<section><h2>Catalogue des tests</h2><p>La base est vide.</p><button class="p" data-a="init">Créer les huit tests de départ</button>${msg()}</section>`;
     return `<section><h2>Catalogue des tests</h2><p>Les fiches de poste complètes : consignes, rôles, organisation et matériel. Les participants voient l'objectif, les consignes et les règles de validation.</p>
 <div class="cols"><div><div class="list">${tests.map(x => { return `<button data-a="ed" data-v="${esc(x.id)}" aria-pressed="${x === t}"><span>${esc(x.n)}</span><small>${x.cons ? 'fiche prête' : 'à compléter'}</small></button>`; }).join('')}</div><p><button data-a="newtest">Ajouter un test</button></p>${msg()}</div>
-<div class="${P.edit ? 'pan' : ''}"><div class="row" style="margin-bottom:14px">${P.edit || embedded ? '' : `<button class="p" data-a="pfiche" ${ficheVide(t) ? 'disabled' : ''}>Imprimer la fiche</button>`}<button data-a="edit">${P.edit ? 'Revenir à la fiche' : 'Modifier la fiche et le barème'}</button>${t.id === 'nav' && !P.edit ? '<button data-a="sopen">Ouvrir la bande-son</button>' : ''}</div>${P.edit ? '' : ficheT(t)}${P.edit ? `<p>Chaque texte s'enregistre quand vous quittez son champ. Une ligne qui commence par « • » devient un point de liste.</p><div class="f"><label>Nom du test<input id="t-n" data-t="n" value="${esc(t.n)}"></label><label>Unité<input id="t-u" data-t="u" value="${esc(t.u)}"></label><label>Nombre d'essais<select id="t-tr" data-t="tr">${opt(['1', '2', '3', ...(t.tr > 3 ? [String(t.tr)] : [])], String(t.tr))}</select></label><label>Meilleur résultat<select id="t-low" data-t="low">${opt([['', 'Le plus élevé'], ['1', 'Le plus bas']], t.low ? '1' : '')}</select></label><label>Capacité physique<input id="t-cap" data-t="cap" maxlength="60" value="${esc(capacite(t))}"></label><label>Place dans le bilan<select id="t-dom" data-t="dom">${opt([['', 'Hors bilan'], ...DOMS.map(d => [d, d])], t.dom || '')}</select></label></div>
+<div class="${P.edit ? 'pan' : ''}">${P.edit ? '' : `<div class="pop" role="group" aria-label="Fiche affichée">${[['', 'Fiche de test'], ['s', 'Seuils des niveaux']].map(([k, l]) => `<button data-a="fvue" data-v="${k}" aria-pressed="${(P.vue || '') === k}">${l}</button>`).join('')}</div>`}<div class="row" style="margin-bottom:14px">${P.edit || embedded ? '' : `<button class="p" data-a="pfiche" ${(P.vue ? !aSeuils(t, 'lv') && !aSeuils(t, 'lvs') : ficheVide(t)) ? 'disabled' : ''}>Imprimer la fiche</button>`}<button data-a="edit">${P.edit ? 'Revenir à la fiche' : 'Modifier la fiche et le barème'}</button>${t.id === 'nav' && !P.edit ? '<button data-a="sopen">Ouvrir la bande-son</button>' : ''}</div>${P.edit ? '' : P.vue ? ficheS(t) : ficheT(t)}${P.edit ? `<p>Chaque texte s'enregistre quand vous quittez son champ. Une ligne qui commence par « • » devient un point de liste.</p><div class="f"><label>Nom du test<input id="t-n" data-t="n" value="${esc(t.n)}"></label><label>Unité<input id="t-u" data-t="u" value="${esc(t.u)}"></label><label>Nombre d'essais<select id="t-tr" data-t="tr">${opt(['1', '2', '3', ...(t.tr > 3 ? [String(t.tr)] : [])], String(t.tr))}</select></label><label>Meilleur résultat<select id="t-low" data-t="low">${opt([['', 'Le plus élevé'], ['1', 'Le plus bas']], t.low ? '1' : '')}</select></label><label>Capacité physique<input id="t-cap" data-t="cap" maxlength="60" value="${esc(capacite(t))}"></label><label>Place dans le bilan<select id="t-dom" data-t="dom">${opt([['', 'Hors bilan'], ...DOMS.map(d => [d, d])], t.dom || '')}</select></label></div>
 <h3 style="margin-top:18px">Seuils des niveaux</h3>${popChoix()}<p>${t.low ? 'Temps ou score maximal' : 'Valeur minimale'} pour atteindre chaque niveau. ${pop === 'lvs' ? `${SRC_STAPS}. Seuils provisoires, calculés sur la base L3 2025.` : window.CP_LEVELS?.[t.id] ? `${srcGen(t)}. Seuils modifiables ici.` : 'Ce test n\'a pas de barème de départ : saisissez vos seuils quand vous aurez collecté assez de résultats.'}</p>${pop === 'lvs' ? collected(t) : ''}${['F', 'H'].map(x => `<div class="f lv"><b>${x === 'F' ? 'Femmes' : 'Hommes'}</b>${[0, 1, 2, 3].map(i => { const h = t[pop]?.[x]?.[i] || {}, z = v => fmt(v, t); return `<label>Niveau ${i + 2}<input id="lv-${x}${i}" data-lv="${x}${i}" autocomplete="off" value="${h.s != null ? esc(String(h.s).replace('.', ',')) : ''}" placeholder="${h.lo != null && h.hi != null ? `${z(h.lo)} à ${z(h.hi)}` : h.hi != null ? `${t.low ? '≥' : '≤'} ${z(h.hi)}` : h.lo != null ? `${t.low ? '<' : '>'} ${z(h.lo)}` : 'à saisir'}"></label>`; }).join('')}</div>`).join('')}
 <h3 style="margin-top:22px">Ce que voient les participants</h3>${champ(t, 'but', 'Objectif', 'Sous le nom du test, au moment de le choisir.')}${champ(t, 'cons', 'Consignes', "Après « Commencer le test », et derrière le bouton « i ».")}${champ(t, 'stop', 'Règles de validation', 'Sous le bouton de validation, pendant le test.')}
 <h3 style="margin-top:22px">Reste de la fiche, visible seulement ici</h3>${PF.filter(([k]) => !['but', 'cons', 'stop'].includes(k)).map(([k, l]) => champ(t, k, l)).join('')}<div class="row" style="margin-top:14px">${sure(['rmtest', t.id], 'Retirer ce test', 'Confirmer le retrait')}</div>` : ''}</div></div></section>`;
@@ -875,7 +908,7 @@ const A = {
   },
   async login() { note = 'Connexion…'; say(note); try { note = await db.login(field('#mail'), $('#pw').value) ? '' : 'Compte sans droit enseignant.'; } catch (e) { note = /auth\//.test(e.code) ? 'Adresse ou mot de passe incorrect, ou pas de réseau.' : errTxt(e); } if (db.teacher) await loadProf(); },
   async logout() { suivi?.(); suivi = null; await db.logout(); P.people = []; P.old = []; },
-  ran(v) { P.an = +v; },
+  ran(v) { P.an = +v; P.rg = ''; },
   async refresh() { await loadTests(); await loadProf(); note = 'Données à jour.'; },
   async newgroup() { const n = field('#n-group').slice(0, 40); if (!n) { note = 'Donnez un nom au groupe.'; return; } const an = num(field('#n-an')); if (!Number.isInteger(an) || an < 2000 || an > 2100) { note = "Entrez l'année sur quatre chiffres."; return; } const id = code22(), g = { name: n, pub: code22(), at: Date.now(), an }; await db.set('groups/' + id, g); P.groups.push({ ...g, id }); P.gid = id; ls.set('cp-group', id); draft = {}; note = `Groupe « ${n} » créé.`; },
   async add1() {
@@ -925,7 +958,8 @@ const A = {
   copy() { const c = $('#csv'); navigator.clipboard?.writeText(c.value).then(() => say('Export copié.'), () => { c.select(); say('Copie refusée : le texte est sélectionné, copiez-le au clavier.'); }); return true; },
   url() { const u = field('#url'); if (u && !/^https:\/\/\S+$/.test(u)) { note = "L'adresse doit commencer par https://"; return; } ls.set('cp-url', u && !/\/([^/]*\.html)?$/.test(u.replace(/^https:\/\/[^/]+$/, '$&/')) ? u + '/' : u.replace(/^https:\/\/[^/]+$/, '$&/')); note = 'Adresse enregistrée.'; },
   bil(v) { note = ''; P.qr = { kind: 'bil', id: v }; scrollTo(0, 0); },
-  pfiche() { paper('fas', ficheT(test(P.ed || cur)), ajuste); return true; },
+  pfiche() { paper('fas', (P.vue ? ficheS : ficheT)(test(P.ed || cur)), ajuste); return true; },
+  fvue(v) { P.vue = v; },
   pbil() { paper('bils', sheet(me, stats?.name || '')); return true; }, pbils() { paper('bils', inGroup().filter(p => p.res.length).map(p => sheet(p, gname())).join('')); return true; },
   qrpdf(v) {
     if (!base()) { note = "Renseignez d'abord l'adresse de l'appli dans Paramètres."; return; }
@@ -962,6 +996,7 @@ document.addEventListener('change', e => {
   else if (d.t) { const t = test(P.ed || cur); t[d.t] = d.t === 'tr' ? +x.value : d.t === 'low' ? !!x.value : x.value.slice(0, 5000); db.patch('tests/' + t.id, { [d.t]: t[d.t] }); say('Enregistré.'); }
   else if (x.id === 'csvfile') { if (x.files[0]) later(() => importCsv(x.files[0])); }
   else if (x.id === 'rsx') later(() => { P.sx = x.value; });
+  else if (x.id === 'rgr') later(() => { P.rg = x.value; if (P.rg) { P.gid = P.rg; P.qr = null; ls.set('cp-group', P.gid); } });
   else if (x.id === 'gid') later(() => { P.gid = x.value; P.qr = null; ls.set('cp-group', P.gid); });
   else if (d.team) later(async () => { const t = P.teams.find(y => y.id === d.team); t.members = x.checked ? [...t.members, d.code] : t.members.filter(c => c !== d.code); await db.patch('teams/' + t.id, { members: t.members }); await syncTeam(t); });
   else if (d.p) { const p = mates[d.p], t = test(cur), raw = labels(t).map((_, j) => $(`#p-${d.p}-${j}`).value); later(async () => {
