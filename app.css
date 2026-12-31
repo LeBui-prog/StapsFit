@@ -125,7 +125,7 @@ button.i{width:44px;min-height:44px;padding:0;border-radius:50%;border:2px solid
 @media (max-height:720px){.lane{height:44px;margin-bottom:10px}.air.bo{height:64px}.q.q4 button{min-height:44px}}
 @media (max-height:600px){.lane{height:34px;margin-bottom:6px}.lane i{width:16px;height:16px;margin:-8px 0 0 -8px}.air.bo{height:52px}.bo i{height:16px;bottom:8px}.eq .big{font-size:46px}}
 @media (max-height:520px) and (min-width:600px){.q.q4{grid-template-columns:repeat(4,1fr)}.lane{height:26px;margin-bottom:4px}}
-.lt .x[data-a=equit]{color:inherit}
+
 /* Records */
 nav.four.n5{grid-template-columns:repeat(5,minmax(0,1fr))}nav.four.n2{grid-template-columns:repeat(2,minmax(0,1fr));max-width:420px}@media(max-width:430px){nav.four.n5{gap:4px}nav.four.n5 button{font-size:12.5px;padding:8px 1px}}
 .rf{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin:16px 0 22px;max-width:860px}.recs.un{grid-template-columns:minmax(0,760px)}.rf label{font-weight:600;font-size:14px;color:var(--mut)}.rf select{width:100%;margin-top:4px;color:var(--ink)}
@@ -268,3 +268,4 @@ nav.four.nt{grid-template-columns:repeat(3,minmax(0,1fr));max-width:560px}.tinf{
 /* Code QR à gauche de l'objectif, fiches de test (masqué sur téléphone) */
 .fa-oq{display:flex;align-items:center;gap:3cqw}.fa-oq .fa-o{flex:1}.fa-q{flex:none;width:13cqw;margin-left:-.7cqw}.fa-q svg{display:block;width:100%;height:auto;background:#fff;padding:.7cqw;border-radius:.6cqw}
 @container (max-width:560px){.fa-q,.fa-oq.seul{display:none}}
+.figes{max-width:720px;margin:14px 0 24px}p.qui{font-size:21px;font-weight:700;margin:0}.lire.ill .obj{margin:0;font-size:17px;color:var(--ink)}.fh1:has(.ht:only-child){align-items:center}.fh1 .ht:only-child,.fh1 .ht:only-child h3{margin:0}.lire.ill .ci.seul{margin:8px 0}.lire .ci.seul .anb svg.an{max-height:min(420px,50vh)}
