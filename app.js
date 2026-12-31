@@ -332,7 +332,7 @@ const dist = m => m.toLocaleString('fr-FR') + ' m';
 const palier = n => { let p = 0; while (p < PAL.length && n >= PAL[p]) n -= PAL[p++]; return { p, k: p < PAL.length ? n : 0, of: PAL[Math.min(p, PAL.length - 1)] }; };
 const vit = p => (8 + Math.min(p, PAL.length - 1) / 2).toLocaleString('fr-FR');
 const faits = n => Math.max(0, palier(n).p - 1);             // paliers validés, le départ ne compte pas
-const runN = () => run.log.reduce((a, x) => a + x, 0);       // 1 = trajet de 20 m validé, 0 = retard
+const runN = () => run.log.length - (deuxRetards() ? 1 : 0);   // log : 1 = à l'heure, 0 = en retard. Un trajet en retard compte, sauf le second de suite, qui arrête le test
 // Un retard ne tient que jusqu'au trajet validé suivant ; deux retards de suite terminent le test
 const enRetard = () => run.log.at(-1) === 0, deuxRetards = () => enRetard() && run.log.at(-2) === 0;
 const live = r => r?.tries?.length === 4 && r.test === 'nav';
@@ -546,7 +546,7 @@ const aLire = (a, v) => { const t = a === 'rgo' ? test('nav') : test(cur); if (!
 // Animation seule avant le test (Team : page « Démarrer » ; individuelle : fiche du test) ; dessins fixes sur la page suivante
 const seule = t => illus(t) && window.CP_ANIMS?.carte(t.id) || '';
 const figes = t => seule(t) ? `<div class="lire ill figes" role="group" aria-label="Consignes">${illus(t)}</div>` : '';
-const lireView = () => { const t = lire.a === 'rgo' ? test('nav') : test(cur), eq = lire.eq; return `<div class="live lire${illus(t) ? ' ill' : ''}"><div class="lt"><b>${esc(eq ? team.name : nomOuNum(me))}</b><button data-a="lnon" class="x">Quitter</button></div><h2 class="tp">${pic(t)}<span>${esc(t.n)}</span></h2>${eq && t.but ? `<p class="but obj">${esc(t.but)}</p>` : ''}${eq && seule(t) || `<h3>Consignes</h3>${illus(t) || rich(t.cons)}`}<div class="bas"><button class="p go" data-a="loui">${eq ? 'Démarrer' : "J'ai lu les consignes<small>passer au test</small>"}</button></div></div>`; };
+const lireView = () => { const t = lire.a === 'rgo' ? test('nav') : test(cur), eq = lire.eq; return `<div class="live lire${illus(t) ? ' ill' : ''}"><div class="lt"><b>${esc(eq ? team.name : nomOuNum(me))}</b><button data-a="lnon" class="x">Quitter</button></div><h2 class="tp">${pic(t)}<span>${esc(t.n)}</span></h2>${eq && t.but ? `<p class="but obj">${esc(t.but)}</p>` : ''}${eq && seule(t) || (illus(t) || `<h3>Consignes</h3>${rich(t.cons)}`)}<div class="bas"><button class="p go" data-a="loui">${eq ? 'Démarrer' : "J'ai lu les consignes<small>passer au test</small>"}</button></div></div>`; };
 const ATT = '<svg class="att" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.2 22 20.6H2z" fill="#f5a300" stroke="#f5a300" stroke-width="2.4" stroke-linejoin="round"/><path d="M12 9.4v5.2" fill="none" stroke="#151515" stroke-width="2.4" stroke-linecap="round"/><circle cx="12" cy="18" r="1.45" fill="#151515"/></svg>';
 const regles = t => t.stop ? `<div class="regl"><b>${ATT}Règles de validation</b>${rich(t.stop)}</div>` : '';
 const head = (t, sansI, sansBut) => `<div class="ht"><h3>${esc(t.n)}</h3>${sansI ? '' : '<button class="i" data-a="aide" aria-label="Consignes">i</button>'}</div>${t.but && !sansBut ? `<p class="but obj">${esc(t.but)}</p>` : ''}`;
@@ -746,9 +746,11 @@ ${corps}
 <p class="fa-l"><img src="icons/staps-fit-prof-192.png" alt="STAPS Fit" width="192" height="192"></p></article></div>`;
 // Code QR vers l'animation du test (geste.html, sans connexion), si les consignes sont celles des dessins
 const GESTE = 'https://lebui-prog.github.io/StapsFit/geste.html#';
-const qrGeste = t => { if (!illus(t) || !window.CP_ANIMS?.infos[t.id]) return ''; const q = qrcode(0, 'M'); q.addData(GESTE + t.id); q.make(); return `<div class="fa-q" role="img" aria-label="Code QR : animation du test">${q.createSvgTag({ cellSize: 4, margin: 0, scalable: true })}</div>`; };
+const qrGeste = (t, r = '') => { if (!r && !illus(t) || !window.CP_ANIMS?.infos[t.id + r]) return ''; const q = qrcode(0, 'M'); q.addData(GESTE + t.id + r); q.make(); return `<div class="fa-q" role="img" aria-label="Code QR : animation ${r ? 'avec les rôles' : 'du test'}">${q.createSvgTag({ cellSize: 4, margin: 0, scalable: true })}</div>`; };
+// Sous le dessin des positions : animation avec la place et le rôle de chacun
+const qrRoles = t => { const q = qrGeste(t, '-roles'); return q && `<div class="fa-qr">${q}</div>`; };
 const ficheT = t => {
-  const bloc = (k, l, c = '') => (t[k] || '').trim() ? `<section class="${c}"><h4>${l}</h4>${rich(t[k])}</section>` : '', d = illus(t), pos = window.CP_POSITIONS?.[t.id] || '', bas = PF.filter(([k]) => !['but', 'cons', 'stop', ...MASQ].includes(k)).map(([k, l]) => bloc(k, l) + (k === 'roles' && pos ? `<div class="ci pos">${pos}</div>` : '')).join('');
+  const bloc = (k, l, c = '') => (t[k] || '').trim() ? `<section class="${c}"><h4>${l}</h4>${rich(t[k])}</section>` : '', d = illus(t), pos = window.CP_POSITIONS?.[t.id] || '', bas = PF.filter(([k]) => !['but', 'cons', 'stop', ...MASQ].includes(k)).map(([k, l]) => bloc(k, l) + (k === 'roles' && pos ? `<div class="ci pos">${pos}${qrRoles(t)}</div>` : '')).join('');
   return cadre(t, `<div class="fa-b">${qrGeste(t) ? `<div class="fa-oq${(t.but || '').trim() ? '' : ' seul'}">${qrGeste(t)}${bloc('but', 'Objectif', 'fa-o')}</div>` : bloc('but', 'Objectif', 'fa-o')}${d ? `<section class="fa-k i-${t.id}"><h4>Consignes</h4>${d}</section>` : bloc('cons', 'Consignes', 'fa-k')}${bloc('stop', ATT + 'Règles de validation', 'fa-r')}${bas ? `<div class="fa-p${pos ? ' ap' : ''}">${bas}</div>` : ''}${ficheVide(t) ? '<p>Fiche à compléter : touchez « Modifier ».</p>' : ''}</div>`);
 };
 // Fiche des seuils : même cadre que la fiche de test, un tableau et sa source par population
