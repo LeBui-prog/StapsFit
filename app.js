@@ -740,7 +740,6 @@ ${S.map(v => { const G = P.groups.filter(g => g.imp === v), n = P.people.filter(
 const CAPS = { 'Force Inf': 'Force membres inférieurs', 'Force Sup': 'Force membres supérieurs' }, CAP0 = { smbt: 'Force membres supérieurs', terrain: 'Vitesse' };
 const capacite = t => t.cap ?? (t.dom ? CAPS[t.dom] || t.dom : CAP0[t.id] || '');
 // Seule photo gardée (demande de l'enseignant) : le dynamomètre, en bas de la fiche du handgrip
-const PHOTO = { grip: '<figure class="fa-x"><img src="fiches/grip-1.png" alt=""><figcaption>Dynamomètre\u00a0: repère «\u00a0espace phalange intermédiaire\u00a0» sur la poignée</figcaption></figure>' };
 const ficheVide = t => !['but', 'cons'].some(k => (t[k] || '').trim());
 const cadre = (t, corps) => `<div class="fw"><article class="fa"><div class="fa-h"><svg viewBox="0 0 700 220" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><path d="M0 20H330A190 190 0 0 1 520 210V400M0 58H330A152 152 0 0 1 482 210V400M0 96H330A114 114 0 0 1 444 210V400M0 134H330A76 76 0 0 1 406 210V400M0 -18H330A228 228 0 0 1 558 210V400"/></svg><div class="fa-c">${esc(capacite(t))}</div><div class="fa-t"><h3>${esc(t.n)}</h3>${pic(t)}</div></div>
 ${corps}
@@ -749,8 +748,8 @@ ${corps}
 const GESTE = 'https://lebui-prog.github.io/StapsFit/geste.html#';
 const qrGeste = t => { if (!illus(t) || !window.CP_ANIMS?.infos[t.id]) return ''; const q = qrcode(0, 'M'); q.addData(GESTE + t.id); q.make(); return `<div class="fa-q" role="img" aria-label="Code QR : animation du test">${q.createSvgTag({ cellSize: 4, margin: 0, scalable: true })}</div>`; };
 const ficheT = t => {
-  const bloc = (k, l, c = '') => (t[k] || '').trim() ? `<section class="${c}"><h4>${l}</h4>${rich(t[k])}</section>` : '', d = illus(t), bas = PF.filter(([k]) => !['but', 'cons', 'stop', ...MASQ].includes(k)).map(([k, l]) => bloc(k, l)).join('');
-  return cadre(t, `<div class="fa-b">${qrGeste(t) ? `<div class="fa-oq${(t.but || '').trim() ? '' : ' seul'}">${qrGeste(t)}${bloc('but', 'Objectif', 'fa-o')}</div>` : bloc('but', 'Objectif', 'fa-o')}${d ? `<section class="fa-k i-${t.id}"><h4>Consignes</h4>${d}</section>` : bloc('cons', 'Consignes', 'fa-k')}${bloc('stop', ATT + 'Règles de validation', 'fa-r')}${bas || PHOTO[t.id] ? `<div class="fa-p">${bas}${PHOTO[t.id] || ''}</div>` : ''}${ficheVide(t) ? '<p>Fiche à compléter : touchez « Modifier ».</p>' : ''}</div>`);
+  const bloc = (k, l, c = '') => (t[k] || '').trim() ? `<section class="${c}"><h4>${l}</h4>${rich(t[k])}</section>` : '', d = illus(t), pos = window.CP_POSITIONS?.[t.id] || '', bas = PF.filter(([k]) => !['but', 'cons', 'stop', ...MASQ].includes(k)).map(([k, l]) => bloc(k, l) + (k === 'roles' && pos ? `<div class="ci pos">${pos}</div>` : '')).join('');
+  return cadre(t, `<div class="fa-b">${qrGeste(t) ? `<div class="fa-oq${(t.but || '').trim() ? '' : ' seul'}">${qrGeste(t)}${bloc('but', 'Objectif', 'fa-o')}</div>` : bloc('but', 'Objectif', 'fa-o')}${d ? `<section class="fa-k i-${t.id}"><h4>Consignes</h4>${d}</section>` : bloc('cons', 'Consignes', 'fa-k')}${bloc('stop', ATT + 'Règles de validation', 'fa-r')}${bas ? `<div class="fa-p${pos ? ' ap' : ''}">${bas}</div>` : ''}${ficheVide(t) ? '<p>Fiche à compléter : touchez « Modifier ».</p>' : ''}</div>`);
 };
 // Fiche des seuils : même cadre que la fiche de test, un tableau et sa source par population
 const AGE18 = '18 ans, centiles 20, 40, 60 et 80', REF_ORT = 'Ortega F. B. et al. (2023). European fitness landscape for children and adolescents. British Journal of Sports Medicine, 57(5), 299-310.', REF_TOM = 'Tomkinson G. R. et al. (2018). European normative values for physical fitness in children and adolescents aged 9-17 years. British Journal of Sports Medicine, 52(22), 1445-1456.';
@@ -1015,7 +1014,7 @@ const A = {
   copy() { const c = $('#csv'); navigator.clipboard?.writeText(c.value).then(() => say('Export copié.'), () => { c.select(); say('Copie refusée : le texte est sélectionné, copiez-le au clavier.'); }); return true; },
   url() { const u = field('#url'); if (u && !/^https:\/\/\S+$/.test(u)) { note = "L'adresse doit commencer par https://"; return; } ls.set('cp-url', u && !/\/([^/]*\.html)?$/.test(u.replace(/^https:\/\/[^/]+$/, '$&/')) ? u + '/' : u.replace(/^https:\/\/[^/]+$/, '$&/')); note = 'Adresse enregistrée.'; },
   bil(v) { note = ''; P.qr = { kind: 'bil', id: v }; scrollTo(0, 0); },
-  pfiche() { paper('fas', (P.vue ? ficheS : ficheT)(test(P.ed || cur)).replaceAll('id="fd"', 'id="fdp"').replaceAll('url(#fd)', 'url(#fdp)'), ajuste); return true; },
+  pfiche() { paper('fas', (P.vue ? ficheS : ficheT)(test(P.ed || cur)).replaceAll('id="fd"', 'id="fdp"').replaceAll('url(#fd)', 'url(#fdp)').replaceAll('id="fp"', 'id="fpp"').replaceAll('url(#fp)', 'url(#fpp)'), ajuste); return true; },
   fvue(v) { P.vue = v; },
   pbil() { paper('bils', sheet(me, stats?.name || '')); return true; }, pbils() { paper('bils', inGroup().filter(p => p.res.length).map(p => sheet(p, gname())).join('')); return true; },
   qrpdf(v) {

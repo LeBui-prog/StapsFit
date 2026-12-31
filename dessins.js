@@ -253,3 +253,63 @@ const carte = id => ANIMS[id] ? `<ol class="ci seul"><li class="large">${defs}${
 window.CP_ANIMS = { cadre, infos: ANIMS, ecran, animation, carte, lect };
 return { grip, v30: sprint(30, 38), terrain: sprint(22), sit, fla, smbt, nav, saut };
 })();
+// Essai : positions vues de dessus, d'après les schémas des fiches de poste (tournés d'un quart de tour : l'athlète va vers la droite, les opérateurs sont à sa droite, donc en bas)
+window.CP_POSITIONS = (() => {
+const m = 'stroke-linecap="round" stroke-linejoin="round" fill="none"';
+const C = { a: 'var(--haut)', c: 'var(--gui)', m: 'var(--short)' };
+// Une personne vue de dessus, tournée vers la droite ; bras = [[xcoude, ycoude, xmain, ymain] gauche, droite]
+const pers = (x, y, a, c, bras, { fille, objet = '', dessous = '' } = {}) => `<g transform="translate(${x} ${y}) rotate(${a})">${dessous}<g ${m}>${bras.map(([ex, ey, hx, hy], i) => { const s = i ? 14 : -14; return `<path d="M0 ${s}L${ex} ${ey}L${hx} ${hy}" stroke="var(--peau)" stroke-width="6.5"/><path d="M0 ${s}L${ex * .7} ${s + (ey - s) * .7}" stroke="${C[c]}" stroke-width="9.5"/>`; }).join('')}<path d="M0 -13V13" stroke="${C[c]}" stroke-width="16"/></g>${objet}${fille ? '<path d="M-5 -4C-14 -6 -22 -5 -24 1C-22 6 -14 5 -5 4Z" fill="var(--short)" stroke="var(--soft)" stroke-width="1.2"/>' : ''}<circle cx="2" r="10.2" fill="var(--soft)"/><circle cx="3.200" r="8.600" fill="var(--peau)"/><path d="M4.500 -8.900A9 9 0 1 0 4.500 8.900Q0.500 0 4.500 -8.900Z" fill="var(--short)"/></g>`;
+const tenir = [[12, -15, 21, -7], [12, 15, 21, 7]];
+const fiche = '<rect x="19" y="-9" width="14" height="18" rx="1.500" fill="var(--app)" stroke="var(--trait)" stroke-width="1.800"/><path d="M23 -5V5M26.500 -5V5M30 -5V2" stroke="var(--peau2)" stroke-width="1.500"/>';
+const tab = '<rect x="19" y="-11" width="15" height="22" rx="2.500" fill="var(--short)"/><rect x="21.500" y="-8" width="10" height="16" fill="var(--app)"/>';
+const opC = (x, y, a, o = {}) => pers(x, y, a, 'c', o.bras || tenir, { objet: o.bras ? '' : fiche, ...o });
+const opM = (x, y, a, o = {}) => pers(x, y, a, 'm', tenir, { objet: tab, ...o });
+const T = (x, y, c, L, an = 'middle') => L.map((l, i) => `<text x="${x}" y="${y + i * 14}" text-anchor="${an}" style="font-size:12px;font-weight:700;fill:${c === 'a' ? 'light-dark(#e11d48,#ff9dac)' : c === 'c' ? 'var(--gui)' : 'var(--ink)'}">${l}</text>`).join('');
+const t = (x, y, l, an = 'middle') => `<text x="${x}" y="${y}" text-anchor="${an}" style="font-size:11px;font-weight:500">${l}</text>`;
+const svg = (h, lab, c) => `<svg class="x" viewBox="0 0 338 ${h}" role="img" aria-label="${lab}"><marker id="fp" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="4.500" markerHeight="4.500" orient="auto"><path d="M0 0L10 5L0 10Z" fill="var(--gui)"/></marker>${c}</svg>`;
+const zone = (x, y, w, h, L) => `<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="var(--zone,#fff)" stroke="var(--ink)" stroke-width="2"/>${L.map(k => `<path d="M${k} ${y + 5}V${y + h - 5}" stroke="var(--peau2)" stroke-width="2" stroke-dasharray="5 5"/>`).join('')}`;
+const plot = (x, y, c) => `<circle cx="${x}" cy="${y}" r="5" fill="${c}"/>`;
+const OC = ['Opérateur', 'Consignes'], OM = ['Opérateur', 'Mesure'];
+const court = [[8, -19, 19, -12], [-10, 19, -17, 10]];
+
+const nav = svg(188, "Le coureur et l'opérateur mesure sont à la ligne de départ, l'opérateur consignes est à l'autre ligne, 20 mètres plus loin",
+ `<rect x="62" y="34" width="214" height="84" fill="var(--zone,#fff)" stroke="var(--ink)" stroke-width="2"/>${[62, 276].map(x => [34, 118].map(y => plot(x, y, 'var(--short)')).join('')).join('')}${[100, 238].map(x => [34, 118].map(y => plot(x, y, 'var(--haut)')).join('')).join('')}
+<path d="M98 76H266" stroke="var(--gui)" stroke-width="2.500" stroke-dasharray="6 5" marker-end="url(#fp)"/><rect x="152" y="66" width="60" height="20" fill="var(--zone,#fff)"/>${t(182, 80, '20 mètres')}${t(169, 24, 'Plots rouges : retard maximal autorisé')}
+${pers(62, 76, 0, 'a', court, { fille: 1, dessous: `<g ${m}><path d="M0 -6H15" stroke="var(--peau2)" stroke-width="8"/><path d="M0 6H-15" stroke="var(--peau2)" stroke-width="8"/></g>` })}${T(30, 40, 'a', ['Athlète'])}
+${opM(34, 150, -45)}${T(66, 162, 'm', OM, 'start')}${opC(300, 150, -135, { bras: [[14, -16, 27, -13], [6, 19, 12, 17]] })}${T(270, 162, 'c', OC, 'end')}`);
+
+const N = [150, 188, 226, 264];
+const saut = svg(172, "Le sauteur est derrière la ligne, l'opérateur consignes au niveau de la ligne, l'opérateur mesure le long de la zone de saut",
+ `${zone(84, 28, 236, 84, N)}<path d="M84 26V114" stroke="var(--gui)" stroke-width="5"/>${t(84, 18, 'Ligne')}
+<path d="M108 70H296" stroke="var(--gui)" stroke-width="2.500" stroke-dasharray="6 5" marker-end="url(#fp)"/>
+${pers(60, 70, 0, 'a', [[13, -18, 25, -14], [13, 18, 25, 14]], { fille: 1 })}${T(40, 34, 'a', ['Athlète'])}
+${opC(84, 146, -90)}${T(112, 146, 'c', OC, 'start')}${opM(206, 146, -90)}${T(235, 146, 'm', OM, 'start')}`);
+
+const smbt = svg(172, "Le lanceur est assis contre le mur, l'opérateur consignes à sa hauteur, l'opérateur mesure le long de la zone de lancer",
+ `${zone(46, 28, 274, 84, [150, 188, 226, 264])}<path d="M30 18H44V122H30Z" fill="var(--peau2)"/>${t(37, 12, 'Mur')}
+<path d="M122 70H296" stroke="var(--gui)" stroke-width="2.500" stroke-dasharray="6 5" marker-end="url(#fp)"/>
+${pers(58, 70, 0, 'a', [[12, -21, 22, -10], [12, 21, 22, 10]], { dessous: `<g ${m}><path d="M2 -6H40M2 6H40" stroke="var(--peau)" stroke-width="8"/><path d="M2 -6H18M2 6H18" stroke="var(--short)" stroke-width="10"/><path d="M42 -7V-5M42 5V7" stroke="var(--short)" stroke-width="7"/></g>`, objet: '<circle cx="24" r="10" fill="var(--short)" stroke="var(--app)" stroke-width="1.800"/><path d="M18 -6Q24 0 18 6" stroke="var(--peau)" stroke-width="1.800" fill="none"/>' })}${T(84, 22, 'a', ['Athlète'])}
+${opC(66, 146, -90, { bras: [[10, -20, 18, -14], [10, 20, 18, 14]] })}${T(96, 146, 'c', OC, 'start')}${opM(236, 146, -90)}${T(266, 146, 'm', OM, 'start')}`);
+
+const sit = svg(172, "L'athlète est assis face à la boîte, l'opérateur consignes à côté de lui, l'opérateur mesure près de la boîte",
+ `<g ${m}><path d="M94 57H160M94 75H160" stroke="var(--peau2)" stroke-width="9"/><path d="M94 57H120M94 75H120" stroke="var(--short)" stroke-width="11"/></g><rect x="166" y="38" width="62" height="56" fill="var(--app)" stroke="var(--trait)" stroke-width="2.500"/><rect x="144" y="50" width="84" height="32" fill="var(--app)" stroke="var(--trait)" stroke-width="2.500"/>${t(197, 28, 'Boîte')}
+${pers(92, 66, 0, 'a', [[26, -14, 60, -3], [26, 14, 60, 3]])}${T(92, 28, 'a', ['Athlète'])}
+${opC(92, 146, -90)}${T(64, 146, 'c', OC, 'end')}${opM(222, 142, -132)}${T(252, 146, 'm', OM, 'start')}`);
+
+const fla = svg(172, "L'athlète est sur la poutre, l'opérateur consignes à côté de lui, l'opérateur mesure un peu plus loin, de trois quarts",
+ `<path d="M62 44V80M238 44V80" stroke="var(--trait)" stroke-width="5"/><rect x="62" y="55" width="176" height="14" fill="var(--app)" stroke="var(--trait)" stroke-width="2.500"/>${t(262, 66, 'Poutre', 'start').replace('262', '248')}
+${pers(150, 62, 0, 'a', [[14, -20, 28, -24], [-14, 15, -27, 7]], { dessous: `<g ${m}><path d="M0 6H-26" stroke="var(--peau2)" stroke-width="8"/></g>` })}${T(150, 24, 'a', ['Athlète'])}
+${opC(150, 142, -90, { bras: [[12, -17, 27, -13], [12, 17, 27, 13]] })}${T(122, 146, 'c', OC, 'end')}${opM(232, 128, -145)}${T(262, 136, 'm', OM, 'start')}`);
+const grip = svg(172, "L'athlète est debout, l'opérateur consignes en face de lui, l'opérateur mesure sur le côté",
+ `${pers(112, 62, 0, 'a', [[3, -17, 8, -18], [3, 17, 8, 18]], { objet: '<rect x="4" y="11" width="13" height="14" rx="3" fill="var(--app)" stroke="var(--trait)" stroke-width="1.800"/><rect x="7.500" y="14.500" width="6" height="7" rx="1" fill="var(--haut)"/>' })}${T(112, 24, 'a', ['Athlète'])}
+${opC(228, 62, 180)}${T(256, 60, 'c', OC, 'start')}${opM(112, 142, -90)}${T(140, 138, 'm', OM, 'start')}`).replace('0 0 338 172', '72 4 256 164');
+// Sprints : opérateur consignes à côté du départ, opérateur mesure décalé, à côté de l'écran du chronomètre
+const porte = x => `<path d="M${x} 32V108" stroke="var(--gui)" stroke-width="2.500" stroke-dasharray="4 4"/><circle cx="${x}" cy="32" r="5.500" fill="var(--gui)"/><circle cx="${x}" cy="108" r="5.500" fill="var(--gui)"/>`;
+const ecran = (x, y) => `<path d="M${x} ${y + 9}V${y + 17}M${x - 7} ${y + 18}H${x + 7}" stroke="var(--trait)" stroke-width="2.500" stroke-linecap="round"/><rect x="${x - 14}" y="${y - 10}" width="28" height="20" rx="2.500" fill="var(--app)" stroke="var(--trait)" stroke-width="2.500"/><circle cx="${x}" cy="${y + .8}" r="5" fill="none" stroke="var(--haut)" stroke-width="1.800"/><path d="M${x} ${y + .8}V${y - 2.200}M${x} ${y - 4.200}V${y - 6.500}" stroke="var(--haut)" stroke-width="1.800"/>`;
+const sprint = (dist, fille) => svg(180, `L'athlète est derrière la 1re porte, l'opérateur consignes à côté du départ, l'opérateur mesure décalé, à côté de l'écran ; ${dist} mètres entre les deux portes`,
+ `<rect x="82" y="32" width="240" height="76" fill="var(--zone,#fff)" stroke="var(--ink)" stroke-width="2"/>${porte(82)}${porte(262)}${t(82, 20, '1re porte')}${t(262, 20, '2e porte')}
+<path d="M106 70H250" stroke="var(--gui)" stroke-width="2.500" stroke-dasharray="6 5" marker-end="url(#fp)"/><rect x="146" y="60" width="60" height="20" fill="var(--zone,#fff)"/>${t(176, 74, dist + ' mètres')}
+${pers(54, 70, 0, 'a', court, { fille, dessous: `<g ${m}><path d="M0 -6H15" stroke="var(--peau2)" stroke-width="8"/><path d="M0 6H-15" stroke="var(--peau2)" stroke-width="8"/></g>` })}${T(32, 38, 'a', ['Athlète'])}
+${opC(82, 146, -90)}${T(110, 146, 'c', OC, 'start')}${ecran(194, 134)}${t(194, 168, 'Écran')}${opM(236, 146, -90)}${T(264, 146, 'm', OM, 'start')}`);
+return { v30: sprint(30, 1), terrain: sprint(22), grip, nav, saut, smbt, sit, fla };
+})();
