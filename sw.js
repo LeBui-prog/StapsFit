@@ -1,6 +1,6 @@
 // Réseau d'abord, copie locale si le réseau manque. Chaque appli s'enregistre avec sa propre portée.
 // À chaque dépôt : augmenter ce numéro et le « ?v= » des fichiers HTML, pour que la page et ses fichiers soient de la même version.
-const CACHE = 'cp-staps-63';
+const CACHE = 'cp-staps-64';
 const FILES = ['app.css', 'app.js', 'store.js', 'config.js', 'reference.js', 'fiches.js', 'dessins.js', 'fiches/grip-1.png', 'icons/staps-fit-prof-192.png', 'icons/staps-fit-individuel-192.png', 'lib/qrcode.js', 'lib/firebase-app-compat.js', 'lib/firebase-auth-compat.js', 'lib/firebase-firestore-compat.js'];
 self.addEventListener('install', e => {
   const page = new URL(self.registration.scope).pathname.split('/').pop();
