@@ -2,19 +2,19 @@
 <html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>STAPS Fit : voir le geste</title>
 <meta name="robots" content="noindex, nofollow"><meta name="theme-color" content="#0d0d0d">
-<link rel="icon" type="image/png" href="icons/staps-fit-prof-192.png?v=68">
+<link rel="icon" type="image/png" href="icons/staps-fit-prof-192.png?v=70">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap">
-<link rel="stylesheet" href="app.css?v=68">
+<link rel="stylesheet" href="app.css?v=70">
 </head><body class="b-prof">
 <!-- Animation d'un test, sans passer par les applis : geste.html#saut, geste.html#nav… Avec les rôles : geste.html#saut-roles. Aucune connexion, aucune donnée. -->
 <header><svg viewBox="0 0 700 220" preserveAspectRatio="xMaxYMid slice" fill="none" stroke="#fff" stroke-width="3" aria-hidden="true"><path d="M0 20H430A190 190 0 0 1 620 210V400M0 58H430A152 152 0 0 1 582 210V400M0 96H430A114 114 0 0 1 544 210V400M0 134H430A76 76 0 0 1 506 210V400M0 -18H430A228 228 0 0 1 658 210V400"/></svg>
 <div class="in"><h1 id="nom">STAPS Fit</h1><p id="sous">Voir le geste</p><div style="height:18px"></div></div></header>
 <main class="in geste" id="geste"></main>
-<script src="dessins.js?v=68"></script>
+<script src="dessins.js?v=70"></script>
 <script>
-{ const NOMS = { nav: 'Test navette', saut: 'Saut en longueur', grip: 'Handgrip', v30: 'Sprint 30 mètres', sit: 'Souplesse', fla: 'Équilibre flamant', smbt: 'Médecine-ball', terrain: 'Sprint 3/4 de terrain' }, A = window.CP_ANIMS, ESC = { 'Opérateur Consignes': 'gui', 'Opérateur Mesure': 'ink' }, G = document.getElementById('geste');
+{ const NOMS = { nav: 'Test navette', saut: 'Saut en longueur', grip: 'Handgrip', v30: 'Sprint 30 mètres', sit: 'Souplesse', fla: 'Équilibre flamant', smbt: 'Médecine-ball', terrain: 'Sprint 3/4 de terrain' }, A = window.CP_ANIMS, G = document.getElementById('geste');
 const montre = () => { const id = location.hash.slice(1), b = id.replace(/-roles$/, ''), ro = b !== id, ok = Object.hasOwn(NOMS, b); document.getElementById('nom').textContent = ok ? NOMS[b] : 'Les tests'; document.getElementById('sous').textContent = ok && ro ? 'La place et le rôle de chacun' : 'Voir le geste';
-  G.innerHTML = ok ? `<ol class="ci"><li class="large">${CP_DESSINS.saut.match(/<svg width="0"[\s\S]*?<\/svg>/)[0]}${A.animation(id)}</li></ol><div class="row"><button id="lent" aria-pressed="false">Ralenti</button><button id="suite">Étape suivante</button></div>${ro ? `<ul class="et ro">${A.infos[id].R.map(([q, r]) => `<li class="${ESC[q] || 'ath'}"><b>${q} :</b> ${r}</li>`).join('')}</ul>` : `<ol class="et">${A.infos[id].t.map(x => `<li>${x[1]}</li>`).join('')}</ol>`}<div class="row un"><a href="#${ro ? b : id + '-roles'}">${ro ? 'Voir le geste' : 'Voir les rôles'}</a></div>`
+  G.innerHTML = ok ? `<ol class="ci"><li class="large">${CP_DESSINS.saut.match(/<svg width="0"[\s\S]*?<\/svg>/)[0]}${A.animation(id)}</li></ol><div class="row"><button id="lent" aria-pressed="false">Ralenti</button><button id="suite">Étape suivante</button></div><div class="row un"><a href="#${ro ? b : id + '-roles'}">${ro ? 'Voir le geste' : 'Voir les rôles'}</a></div>`
     : `<div class="row">${Object.entries(NOMS).map(([k, n]) => `<a href="#${k}">${n}</a>`).join('')}</div>`; };
 G.addEventListener('click', e => { const id = location.hash.slice(1), l = A.lect[id]; if (!l) return;
   if (e.target.id === 'lent') { l.v = l.v === 1 ? .4 : 1; e.target.setAttribute('aria-pressed', l.v !== 1); }
