@@ -243,7 +243,7 @@ const lect = {}, calme = matchMedia('(prefers-reduced-motion:reduce)');
 let boucle = 0, avant = 0;
 const image = n => { const L = document.querySelectorAll('svg.an[data-an]'); if (!L.length) { boucle = 0; for (const k in lect) delete lect[k]; return; }
   const dt = Math.max(0, Math.min(100, n - avant)) / 1000; avant = n;
-  L.forEach(s => { const id = s.dataset.an, P = s.closest('.pl,.tus.av'), l = lect[id] ??= P ? { t: .3, joue: false, v: 1, neuf: true } : { t: calme.matches ? ANIMS[id].r[0] : 0, joue: !calme.matches, v: 1 }; if (l.joue) l.t = (l.t + dt * l.v) % ANIMS[id].d; if (s._t !== l.t) { s._t = l.t; s.innerHTML = cadre(id, l.t); }
+  L.forEach(s => { const id = s.dataset.an, P = s.closest('.pl,.tus.av'), l = lect[id] ??= P ? (P.matches('.pl') && id.endsWith('-mouv') && !calme.matches ? { t: 0, joue: true, v: 1 } : { t: .3, joue: false, v: 1, neuf: true }) : { t: calme.matches ? ANIMS[id].r[0] : 0, joue: !calme.matches, v: 1 }; if (l.joue) l.t = (l.t + dt * l.v) % ANIMS[id].d; if (s._t !== l.t) { s._t = l.t; s.innerHTML = cadre(id, l.t); }
     // Fiche de présentation : la ligne du rôle en cours est surlignée, si le texte a bien trois lignes
     const Q = ANIMS[id].qui, li = Q && s.closest('.pl-q')?.querySelectorAll('.pl-l li'); if (li?.length === 3) { const n = Q(l.t); li.forEach((x, i) => { const c = i === n && !l.neuf ? 'q' + i : ''; if (x.className !== c) x.className = c; }); }
     const b = s.parentNode.querySelector('.anp'); if (b && b._j !== l.joue) { b._j = l.joue; b.parentNode.classList.toggle('arret', !l.joue); b.parentNode.classList.toggle('neuf', !!l.neuf); b.setAttribute('aria-label', l.joue ? "Mettre l'animation en pause" : "Lire l'animation"); b.querySelector('path').setAttribute('d', l.joue ? 'M8 5V19M16 5V19' : 'M8 5L18 12L8 19Z'); }
@@ -252,7 +252,7 @@ const image = n => { const L = document.querySelectorAll('svg.an[data-an]'); if 
   boucle = requestAnimationFrame(image); };
 setInterval(() => { if (!boucle && document.querySelector('svg.an[data-an]')) { avant = performance.now(); boucle = requestAnimationFrame(image); } }, 200);
 document.addEventListener('click', e => { const s = e.target.closest?.('.anb')?.querySelector('svg.an'), l = s && lect[s.dataset.an]; if (!l) return; if (e.target.closest('.ans')) { l.joue = false; l.t = .3; l.neuf = true; return; } l.joue = !l.joue; if (l.joue) { l.neuf = false; const P = s.closest('.pl,.tus.av'); P?.querySelectorAll('svg.an[data-an]').forEach(x => { if (x !== s && lect[x.dataset.an]) lect[x.dataset.an].joue = false; }); } });
-// Fiche de présentation : rien ne démarre seul, un clic lance l'animation et arrête les autres
+// Fiche de présentation : seul le mouvement (en haut) démarre à l'ouverture ; un clic lance l'animation et arrête les autres
 // Animation seule, sur la fiche du test, au-dessus de « Commencer le test »
 const carte = id => ANIMS[id] ? `<ol class="ci seul"><li class="large">${defs}${animation(id)}</li></ol>` : '';
 window.CP_ANIMS = { cadre, infos: ANIMS, ecran, animation, carte, lect };

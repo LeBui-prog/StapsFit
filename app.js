@@ -267,7 +267,7 @@ async function publishRef() {
   for (const x of tests) for (const s of ['F', 'H']) { const a = rows.filter(r => r.t === x.id && r.s === s).map(r => r.v).sort((p, q) => p - q); if (a.length >= MIN_REF) (t[x.id] ??= {})[s] = { n: a.length, q: Array.from({ length: 19 }, (_, i) => quant(a, (i + 1) / 20)) }; }
   await db.set('refs/base', { label: 'Base anonyme', t });
 }
-const syncTeam = t => db.set('teamAccess/' + t.key, { name: t.name, members: t.members, ...(t.cons ? { e: t.id, cons: t.cons, ouv: !!P.te?.[t.id] } : {}) });
+const syncTeam = t => db.set('teamAccess/' + t.key, { name: t.name, members: t.members, ...(t.cons ? { e: t.id, cons: t.cons, ouv: !!P.te?.[t.id] } : {}), ...(t.raz ? { raz: t.raz, vers: P.cons?.id || '' } : {}) });
 const addResult = async (p, t, v, ok, by, tries, o, muet) => { if (verrou()) throw FERME; const d = { test: t.id, v, ok, at: Date.now(), by, ...(tries ? { tries } : {}) }, id = `${t.id}-${d.at}`; await db.set(`profiles/${p.code}/results/${id}`, d); const r = { ...d, id }; p.res.push(r); if (!muet) guette(p, t, r, o); };
 const delResult = async (p, r) => { if (verrou()) throw FERME; await db.del(`profiles/${p.code}/results/${r.id}`); p.res = p.res.filter(x => x !== r); };
 
@@ -758,18 +758,24 @@ const ficheT = t => {
   return cadre(t, `<div class="fa-b">${qrGeste(t) ? `<div class="fa-oq${(t.but || '').trim() ? '' : ' seul'}">${qrGeste(t)}${bloc('but', 'Objectif', 'fa-o')}</div>` : bloc('but', 'Objectif', 'fa-o')}${d ? `<section class="fa-k i-${t.id}"><h4>Consignes</h4>${d}</section>` : bloc('cons', 'Consignes', 'fa-k')}${bloc('stop', ATT + 'Règles de validation', 'fa-r')}${bas ? `<div class="fa-p${pos ? ' ap' : ''}">${bas}</div>` : ''}${ficheVide(t) ? '<p>Fiche à compléter : touchez « Modifier ».</p>' : ''}</div>`);
 };
 // Fiche de présentation, plein écran : mouvement seul, consignes animées, rôles animés. La fiche à imprimer (ficheT) garde ses codes QR
-const presHtml = t => {
+const presCorps = t => {
   const b = (k, l, c) => (t[k] || '').trim() ? `<section class="${c}"><h3>${l}</h3>${rich(t[k]).replace(/ ([:;?!»])/g, '\u00a0$1')}</section>` : '', an = k => window.CP_ANIMS?.infos[k] ? window.CP_ANIMS.animation(k) : '', mv = an(t.id + '-mouv'), co = an(t.id), vu = an(t.id + '-vue'), txt = !co && (t.cons || '').trim() ? rich(t.cons) : '';
-  return `<div class="pl-h"><svg viewBox="0 0 700 220" preserveAspectRatio="xMaxYMid slice" aria-hidden="true"><path d="M0 20H330A190 190 0 0 1 520 210V400M0 58H330A152 152 0 0 1 482 210V400M0 96H330A114 114 0 0 1 444 210V400M0 134H330A76 76 0 0 1 406 210V400M0 -18H330A228 228 0 0 1 558 210V400"/></svg>${pic(t)}<h2 id="pl-n">${esc(t.n)}</h2><span>${esc(capacite(t))}</span><button data-a="presfin">Quitter</button></div>
-<div class="pl-b${co || txt ? '' : ' un'}">${co || txt ? `<div class="pl-g">${mv || (t.but || '').trim() ? `<div class="pl-o">${b('but', 'Objectif', 'ob')}${mv ? `<div class="ci">${mv}</div>` : ''}</div>` : ''}<section class="pl-c"><h3>Consignes</h3>${co ? `<div class="ci">${window.CP_DESSINS.saut.match(/<svg width="0"[\s\S]*?<\/svg>/)[0]}${co}</div>` : ''}${txt}</section></div>` : ''}
+  return `<div class="pl-b${co || txt ? '' : ' un'}">${co || txt ? `<div class="pl-g">${mv || (t.but || '').trim() ? `<div class="pl-o">${b('but', 'Objectif', 'ob')}${mv ? `<div class="ci">${mv}</div>` : ''}</div>` : ''}<section class="pl-c"><h3>Consignes</h3>${co ? `<div class="ci">${window.CP_DESSINS.saut.match(/<svg width="0"[\s\S]*?<\/svg>/)[0]}${co}</div>` : ''}${txt}</section></div>` : ''}
 <div class="pl-d">${co || txt ? '' : b('but', 'Objectif', 'ob')}${b('stop', ATT + 'Règles de validation', 'pl-r')}${vu || (t.roles || '').trim() ? `<div class="pl-q${vu && (t.roles || '').trim() ? '' : ' un'}">${b('roles', 'Rôles', 'pl-l').replace(/<li>([^<:]{1,40}?)(\s?):/g, '<li><b>$1</b>$2:')}${vu ? `<div class="ci">${vu}</div>` : ''}</div>` : ''}${b('rem', 'Remarque', 'rem')}</div></div>`;
 };
+const presHtml = t => `<div class="pl-h"><svg viewBox="0 0 700 220" preserveAspectRatio="xMaxYMid slice" aria-hidden="true"><path d="M0 20H330A190 190 0 0 1 520 210V400M0 58H330A152 152 0 0 1 482 210V400M0 96H330A114 114 0 0 1 444 210V400M0 134H330A76 76 0 0 1 406 210V400M0 -18H330A228 228 0 0 1 558 210V400"/></svg>${pic(t)}<h2 id="pl-n">${esc(t.n)}</h2><span>${esc(capacite(t))}</span><button data-a="presfin">Quitter</button></div>
+${presCorps(t)}`;
 // Taille du texte : la plus grande qui tient sur l'écran, sans défilement
 const presTaille = e => { const b = e.querySelector('.pl-b'); if (matchMedia('(max-aspect-ratio:1/1)').matches) { e.style.removeProperty('--k'); return; } let k = 1.5; do e.style.setProperty('--k', k); while ((b.scrollHeight > b.clientHeight + 1) && (k = Math.round((k - .04) * 100) / 100) >= .5); };
+// Fiche animée dans l'onglet Tests : même contenu, sans bandeau ; taille recalculée à chaque affichage
+const neufAnim = t => { const L = window.CP_ANIMS?.lect; if (L && t) for (const k of ['', '-mouv', '-vue']) delete L[t.id + k]; };
+const presIns = () => { document.querySelectorAll('.pl.ins').forEach(presTaille); const b = $('.lt-t [aria-pressed=true]'), n = b?.parentNode; if (n && n.scrollWidth > n.clientWidth) n.scrollLeft = b.offsetLeft - n.offsetLeft - (n.clientWidth - b.offsetWidth) / 2; };
+addEventListener('resize', presIns); document.fonts?.ready.then(presIns);
 const presente = t => {
+  neufAnim(t);
   const e = document.createElement('div'), avant = document.activeElement, reste = [...document.body.children]; e.className = 'pl'; e.setAttribute('role', 'dialog'); e.setAttribute('aria-modal', 'true'); e.setAttribute('aria-labelledby', 'pl-n'); e.innerHTML = presHtml(t); document.body.append(e); document.documentElement.classList.add('plein');
   const inertes = reste.filter(x => !x.inert); inertes.forEach(x => { x.inert = true; });
-  const taille = () => presTaille(e), ferme = () => { if (!e.isConnected) return; removeEventListener('resize', taille); document.removeEventListener('fullscreenchange', plein); e.remove(); inertes.forEach(x => { x.inert = false; }); document.documentElement.classList.remove('plein'); if (document.fullscreenElement) document.exitFullscreen().catch(() => 0); (avant?.isConnected ? avant : $('[data-a=pres]'))?.focus(); };
+  const taille = () => presTaille(e), ferme = () => { if (!e.isConnected) return; removeEventListener('resize', taille); document.removeEventListener('fullscreenchange', plein); e.remove(); inertes.forEach(x => { x.inert = false; }); document.documentElement.classList.remove('plein'); if (document.fullscreenElement) document.exitFullscreen().catch(() => 0); neufAnim(t); (avant?.isConnected ? avant : $('[data-a=pres]'))?.focus(); };
   let vu = false; const plein = () => { if (document.fullscreenElement) vu = true; else if (vu) ferme(); };
   addEventListener('resize', taille); document.addEventListener('fullscreenchange', plein); e.ferme = ferme; taille(); document.fonts?.ready.then(taille); e.querySelector('[data-a=presfin]').focus();
   document.documentElement.requestFullscreen?.().catch(() => 0);
@@ -798,7 +804,7 @@ const PV = {
     const C = choix(), g = C.ppl, bar = `<nav class="sub ans" aria-label="Année">${annees().map(y => `<button data-a="ran" data-v="${y}" aria-pressed="${y === C.y}">${y}</button>`).join('')}</nav><div class="bar"><label>Groupe<select id="rgr" ${C.L.length ? '' : 'disabled'}>${opt(C.L.length ? [...(C.L.length > 1 ? [['', 'Tous les groupes']] : []), ...C.L.map(x => [x.id, x.name])] : [['', 'Aucun']], C.g?.id || '')}</select></label><label>Genre<select id="rsx">${opt([['', 'Tous'], ['F', 'Femmes'], ['H', 'Hommes']], P.sx || '')}</select></label><button data-a="refresh">Actualiser</button></div>`;
     if (!C.L.length) return `${bar}<section><h2>Résultats</h2><p>Aucun groupe en ${C.y}. Créez-le ou importez-le dans Membres.</p>${msg()}</section>`;
     const all = g.flatMap(p => tests.map(t => last(p, t.id)).filter(Boolean)), tot = g.length * tests.length;
-    return `${bar}${lockView(C)}${viergeView(C)}<section><h2>${C.g ? 'Résultats du groupe' : `Résultats de la promotion ${C.y}`}</h2>${C.g ? '' : `<p>${esc(C.L.map(x => x.name).join(', '))}</p>`}<div class="kp"><div><div class="big">${g.length}</div>participants</div><div><div class="big">${tot ? Math.round(all.length / tot * 100) : 0} %</div>des tests passés</div><div><div class="big">${all.filter(r => !r.ok).length}</div>hors protocole</div></div>
+    return `<div class="rfin"><div>${bar}</div>${lockView(C)}</div><section><h2>${C.g ? 'Résultats du groupe' : `Résultats de la promotion ${C.y}`}</h2>${C.g ? '' : `<p>${esc(C.L.map(x => x.name).join(', '))}</p>`}<div class="kp"><div><div class="big">${g.length}</div>participants</div><div><div class="big">${tot ? Math.round(all.length / tot * 100) : 0} %</div>des tests passés</div><div><div class="big">${all.filter(r => !r.ok).length}</div>hors protocole</div></div>
 ${popChoix()}<p class="hx">Couleur : niveau de chaque participant, selon le barème de son genre. Triangle : médiane. À droite, les meilleurs résultats. Seuls comptent les participants ayant donné leur accord, sans les résultats hors protocole.</p>${tests.map(t => strip(t, retenus(g, t.id), g.length <= 20)).join('')}</section><section><h2>Avancement</h2>${C.g ? matrix(g) : matrixG(C.L, g)}</section>${msg()}`;
   },
   membres() {
@@ -824,12 +830,16 @@ ${P.gid ? `<div class="aj"><div class="pan"><h3>Ajouter un participant</h3><div 
     };
     return `<section><h2>Teams</h2><p>Le QR d'une Team s'ouvre sur la tablette de l'équipe et permet de saisir les résultats de tous ses membres.</p>${msg()}
 ${L.map(carte).join('') || '<p>Aucune Team dans ce groupe.</p>'}
-<div class="bar" style="margin-top:20px"><label>Nouvelle Team<input id="n-team" data-d="t" value="${esc(draft.t ?? '')}"></label><button class="p" data-a="newteam" ${P.gid ? '' : 'disabled'}>Créer la Team</button></div></section>`;
+<div class="bar" style="margin-top:20px"><label>Nouvelle Team<input id="n-team" data-d="t" value="${esc(draft.t ?? '')}"></label><button class="p" data-a="newteam" ${P.gid ? '' : 'disabled'}>Créer la Team</button></div>${viergeView([P.gid])}</section>`;
   },
   tests() {
     const t = test(P.ed || cur); if (!t) return `<section><h2>Liste des tests</h2><p>La base est vide.</p><button class="p" data-a="init">Créer les huit tests de départ</button>${msg()}</section>`;
-    return `<section class="lte"><div class="cols"><div class="lt-l"><h2>Liste des tests</h2><div class="list">${tests.map(x => { return `<button data-a="ed" data-v="${esc(x.id)}" aria-pressed="${x === t}"><span>${esc(x.n)}</span>${x.cons ? '' : '<small>à compléter</small>'}</button>`; }).join('')}</div><p><button data-a="newtest">Ajouter un test</button></p>${msg()}</div>
-<div class="${P.edit ? 'pan' : ''}"><div class="row lt-b">${P.edit ? '' : `<div class="pop" role="group" aria-label="Fiche affichée">${[['', 'Fiche de test'], ['s', 'Seuils des niveaux']].map(([k, l]) => `<button data-a="fvue" data-v="${k}" aria-pressed="${(P.vue || '') === k}">${l}</button>`).join('')}</div>`}${P.edit || P.vue ? '' : `<button class="p" data-a="pres" ${ficheVide(t) ? 'disabled' : ''}>Plein écran</button>`}${P.edit || embedded ? '' : `<button data-a="pfiche" ${(P.vue ? !aSeuils(t, 'lv') && !aSeuils(t, 'lvs') : ficheVide(t)) ? 'disabled' : ''}>Imprimer</button>`}<button data-a="edit">${P.edit ? P.vue ? 'Revenir aux seuils' : 'Revenir à la fiche' : 'Modifier'}</button>${t.id === 'nav' && !P.edit ? '<button data-a="sopen">Bande-son</button>' : ''}</div>${P.edit ? '' : P.vue ? ficheS(t) : ficheT(t)}${P.edit && P.vue ? `<h3>Seuils des niveaux : ${esc(t.n)}</h3><p>Chaque seuil s'enregistre quand vous quittez son champ.</p>${popChoix()}<p>${t.low ? 'Temps ou score maximal' : 'Valeur minimale'} pour atteindre chaque niveau. ${pop === 'lvs' ? `${SRC_STAPS}. Seuils provisoires, calculés sur la base L3 2025.` : window.CP_LEVELS?.[t.id] ? `${srcGen(t)}. Seuils modifiables ici.` : 'Ce test n\'a pas de barème de départ : saisissez vos seuils quand vous aurez collecté assez de résultats.'}</p>${pop === 'lvs' ? collected(t) : ''}${['F', 'H'].map(x => `<div class="f lv"><b>${x === 'F' ? 'Femmes' : 'Hommes'}</b>${[0, 1, 2, 3].map(i => { const h = t[pop]?.[x]?.[i] || {}, z = v => fmt(v, t); return `<label>Niveau ${i + 2}<input id="lv-${x}${i}" data-lv="${x}${i}" autocomplete="off" value="${h.s != null ? esc(String(h.s).replace('.', ',')) : ''}" placeholder="${h.lo != null && h.hi != null ? `${z(h.lo)} à ${z(h.hi)}` : h.hi != null ? `${t.low ? '≥' : '≤'} ${z(h.hi)}` : h.lo != null ? `${t.low ? '<' : '>'} ${z(h.lo)}` : 'à saisir'}"></label>`; }).join('')}</div>`).join('')}` : ''}${P.edit && !P.vue ? `<p>Chaque texte s'enregistre quand vous quittez son champ. Une ligne qui commence par « • » devient un point de liste.</p><div class="f"><label>Nom du test<input id="t-n" data-t="n" value="${esc(t.n)}"></label><label>Unité<input id="t-u" data-t="u" value="${esc(t.u)}"></label><label>Nombre d'essais<select id="t-tr" data-t="tr">${opt(['1', '2', '3', ...(t.tr > 3 ? [String(t.tr)] : [])], String(t.tr))}</select></label><label>Meilleur résultat<select id="t-low" data-t="low">${opt([['', 'Le plus élevé'], ['1', 'Le plus bas']], t.low ? '1' : '')}</select></label><label>Capacité physique<input id="t-cap" data-t="cap" maxlength="60" value="${esc(capacite(t))}"></label><label>Place dans le bilan<select id="t-dom" data-t="dom">${opt([['', 'Hors bilan'], ...DOMS.map(d => [d, d])], t.dom || '')}</select></label></div>
+// P.vue : '' fiche animée (par défaut), 'f' fiche à imprimer, 's' seuils des niveaux
+    const S = P.vue === 's', vide = ficheVide(t);
+    return `<section class="lte"><nav class="lt-t" aria-label="Choix du test">${tests.map(x => `<button data-a="ed" data-v="${esc(x.id)}" aria-pressed="${x === t}" title="${esc(x.n)}">${pic(x)}<span>${esc(court(x))}</span>${x.cons ? '' : '<small>à compléter</small>'}</button>`).join('')}</nav>
+<div class="cols"><div class="lt-m"><div role="group" aria-label="Affichage">${[['', 'Fiche animée'], ['f', 'Fiche à imprimer'], ['s', 'Seuils des niveaux']].map(([k, l]) => `<button data-a="fvue" data-v="${k}" aria-pressed="${!P.edit && (P.vue || '') === k}">${l}</button>`).join('')}</div>
+<div role="group" aria-label="Actions">${P.edit || S ? '' : `<button class="p" data-a="pres" ${vide ? 'disabled' : ''}>Plein écran</button>`}${P.edit || embedded ? '' : `<button data-a="pfiche" ${(S ? !aSeuils(t, 'lv') && !aSeuils(t, 'lvs') : vide) ? 'disabled' : ''}>Imprimer</button>`}<button data-a="edit" aria-pressed="${!!P.edit}">${P.edit ? S ? 'Revenir aux seuils' : 'Revenir à la fiche' : 'Modifier'}</button>${t.id === 'nav' && !P.edit ? '<button data-a="sopen">Bande-son</button>' : ''}<button data-a="newtest">Ajouter un test</button></div>${msg()}</div>
+<div class="${P.edit ? 'pan' : 'lt-f'}">${P.edit ? '' : S ? ficheS(t) : P.vue === 'f' || vide ? ficheT(t) : `<div class="pl ins" role="region" aria-label="Fiche animée : ${esc(t.n)}">${presCorps(t)}</div>`}${P.edit && S ? `<h3>Seuils des niveaux : ${esc(t.n)}</h3><p>Chaque seuil s'enregistre quand vous quittez son champ.</p>${popChoix()}<p>${t.low ? 'Temps ou score maximal' : 'Valeur minimale'} pour atteindre chaque niveau. ${pop === 'lvs' ? `${SRC_STAPS}. Seuils provisoires, calculés sur la base L3 2025.` : window.CP_LEVELS?.[t.id] ? `${srcGen(t)}. Seuils modifiables ici.` : 'Ce test n\'a pas de barème de départ : saisissez vos seuils quand vous aurez collecté assez de résultats.'}</p>${pop === 'lvs' ? collected(t) : ''}${['F', 'H'].map(x => `<div class="f lv"><b>${x === 'F' ? 'Femmes' : 'Hommes'}</b>${[0, 1, 2, 3].map(i => { const h = t[pop]?.[x]?.[i] || {}, z = v => fmt(v, t); return `<label>Niveau ${i + 2}<input id="lv-${x}${i}" data-lv="${x}${i}" autocomplete="off" value="${h.s != null ? esc(String(h.s).replace('.', ',')) : ''}" placeholder="${h.lo != null && h.hi != null ? `${z(h.lo)} à ${z(h.hi)}` : h.hi != null ? `${t.low ? '≥' : '≤'} ${z(h.hi)}` : h.lo != null ? `${t.low ? '<' : '>'} ${z(h.lo)}` : 'à saisir'}"></label>`; }).join('')}</div>`).join('')}` : ''}${P.edit && !P.vue ? `<p>Chaque texte s'enregistre quand vous quittez son champ. Une ligne qui commence par « • » devient un point de liste.</p><div class="f"><label>Nom du test<input id="t-n" data-t="n" value="${esc(t.n)}"></label><label>Unité<input id="t-u" data-t="u" value="${esc(t.u)}"></label><label>Nombre d'essais<select id="t-tr" data-t="tr">${opt(['1', '2', '3', ...(t.tr > 3 ? [String(t.tr)] : [])], String(t.tr))}</select></label><label>Meilleur résultat<select id="t-low" data-t="low">${opt([['', 'Le plus élevé'], ['1', 'Le plus bas']], t.low ? '1' : '')}</select></label><label>Capacité physique<input id="t-cap" data-t="cap" maxlength="60" value="${esc(capacite(t))}"></label><label>Place dans le bilan<select id="t-dom" data-t="dom">${opt([['', 'Hors bilan'], ...DOMS.map(d => [d, d])], t.dom || '')}</select></label></div>
 <h3 style="margin-top:22px">Ce que voient les participants</h3>${champ(t, 'but', 'Objectif', 'Sous le nom du test, au moment de le choisir.')}${champ(t, 'cons', 'Consignes', "Après « Commencer le test », et derrière le bouton « i »." + (!window.CP_DESSINS?.[t.id] ? '' : illus(t) ? " Les dessins s'affichent à la place de ce texte." : net(t.cons) ? " Votre texte s'affiche à la place des dessins." : ''))}${window.CP_DESSINS?.[t.id] && net(t.cons) && !dOrig(t) ? `<p><button data-a="ill">${t.ill ? 'Afficher mon texte' : 'Afficher les dessins'}</button></p>` : ''}${champ(t, 'stop', 'Règles de validation', 'Sous le bouton de validation, pendant le test.')}
 <h3 style="margin-top:22px">Reste de la fiche, visible seulement ici</h3>${PF.filter(([k]) => !['but', 'cons', 'stop', ...MASQ].includes(k)).map(([k, l]) => champ(t, k, l)).join('')}<div class="row" style="margin-top:14px">${sure(['rmtest', t.id], 'Retirer ce test', 'Confirmer le retrait')}</div>` : ''}</div></div></section>`;
   },
@@ -903,7 +913,7 @@ async function loadCons() {
 // Les Teams validées sur les iPad arrivent en direct
 function suivreEq() {
   if (suiviEq || !P.cons) return;
-  const vu = () => JSON.stringify([P.teams.map(t => [t.id, t.name, t.members]), Object.values(P.eq).map(eqSig)]), suite = f => L => { const a = vu(); f(L); if (a !== vu() && view() === 'prof' && ['teams', 'resultats'].includes(P.tab) && !busy) draw(); };
+  const vu = () => JSON.stringify([P.teams.map(t => [t.id, t.name, t.members]), Object.values(P.eq).map(eqSig)]), suite = f => { let n = null, h = 0; const pose = () => { if (busy) { h = setTimeout(pose, 60); return; } const a = vu(); f(n); if (a !== vu() && view() === 'prof' && P.tab === 'teams') draw(); }; return L => { n = L; clearTimeout(h); h = setTimeout(pose, 60); }; };
   const a = db.suivreCol('teams', suite(L => { P.teams = L; })), b = db.suivreCol(`constitution/${P.cons.id}/equipes`, suite(L => { P.eq = Object.fromEntries(L.map(x => [x.id, x])); })); suiviEq = () => { a(); b(); };
 }
 const swLib = () => `<button class="sw lib" role="switch" aria-checked="${!!P.cons?.open}" data-a="libre"><i aria-hidden="true"></i><span><b>Les étudiants constituent leurs Teams</b><small>${P.cons?.open ? "Activé : ils choisissent leur groupe et leurs membres dans l'appli Team" : 'Désactivé : vous constituez les Teams'}</small></span></button>`;
@@ -913,22 +923,27 @@ const libView = () => {
   const ppl = P.people.filter(p => ids.includes(p.group)), seuls = ppl.filter(libre), nom = p => esc(nomDe(p) || p.ident || 'n° ' + p.num), gr = id => P.groups.find(g => g.id === id)?.name || '';
   const cad = (id, n, ouv) => `<button class="cad${ouv ? ' ouv' : ''}" data-a="${ouv ? 'tfin' : 'tmod'}" data-v="${esc(id)}" aria-label="${ouv ? 'Verrouiller' : 'Déverrouiller'} ${esc(n)}" title="${ouv ? 'Verrouiller' : 'Déverrouiller pour modifier'}">${ouv ? CADOUV : CADENAS}</button>`;
   const carte = t => {
-    const M = P.people.filter(p => t.members.includes(p.code)), ouv = !!P.te?.[t.id] || !M.length, g = P.people.filter(p => p.group === t.group), D = g.filter(p => !M.includes(p) && L.some(x => x.members.includes(p.code))), coche = (p, d) => `<label><input type="checkbox" id="tm-${esc(t.id)}-${esc(p.num)}" data-team="${esc(t.id)}" data-code="${esc(p.code)}" ${M.includes(p) ? 'checked' : ''}><span>${nom(p)}${d ? `<small> ${esc(d)}</small>` : ''}</span></label>`, tt = `<div class="tlh"><div><h3>${esc(t.name)}</h3><p>${P.tg ? '' : esc(gr(t.group)) + '<br>'}${pl(M.length, 'participant')}</p></div>${M.length ? cad(t.id, t.name, ouv) : ''}</div>`;
-    return `<div class="pan tl${ouv ? ' ouv' : ''}">${tt}${ouv ? `<label class="tnom">Nom de la Team<input id="tn-${esc(t.id)}" data-tnom="${esc(t.id)}" maxlength="30" autocomplete="off" value="${esc(t.name)}"></label><p class="tla">Cochez pour ajouter, décochez pour retirer.</p><div class="chk">${g.filter(p => M.includes(p) || libre(p)).map(p => coche(p)).join('')}</div>${D.length ? `<p class="tla">Déplacer depuis une autre Team</p><div class="chk">${D.map(p => coche(p, L.find(x => x.members.includes(p.code)).name)).join('')}</div>` : ''}<div class="row">${M.length ? `<button class="p" data-a="tfin" data-v="${esc(t.id)}">Verrouiller la Team</button><button data-a="tqr" data-v="${esc(t.id)}">${P.qr?.id === t.id ? 'Masquer son QR' : 'Afficher son QR'}</button>` : ''}${sure(['trm', t.id], 'Supprimer', 'Confirmer la suppression')}</div>${P.qr?.kind === 'team' && P.qr.id === t.id ? card(t.name, gr(t.group), 'team', t.key, 1) : ''}` : `<ul>${M.map(p => `<li>${nom(p)}</li>`).join('')}</ul><div class="row"><button data-a="tmod" data-v="${esc(t.id)}" aria-label="Modifier ${esc(t.name)}">Modifier</button></div>`}</div>`;
+    const M = P.people.filter(p => t.members.includes(p.code)), ouv = !!P.te?.[t.id] || !M.length, g = P.people.filter(p => p.group === t.group), D = g.filter(p => !M.includes(p) && L.some(x => x.members.includes(p.code))), coche = (p, d) => `<label><input type="checkbox" id="tm-${esc(t.id)}-${esc(p.num)}" data-team="${esc(t.id)}" data-code="${esc(p.code)}" ${M.includes(p) ? 'checked' : ''}><span>${nom(p)}${d ? `<small> ${esc(d)}</small>` : ''}</span></label>`, tt = `<div class="tlh"><div><h3>${esc(t.name)}</h3><p>${P.tg ? '' : esc(gr(t.group)) + '<br>'}${pl(M.length, 'participant')}<br>${t.cons ? 'Faite par les étudiants' : 'Faite par vous'}</p></div>${M.length ? cad(t.id, t.name, ouv) : ''}</div>`;
+    return `<div class="pan tl${ouv ? ' ouv' : ''}">${tt}${ouv ? `<label class="tnom">Nom de la Team<input id="tn-${esc(t.id)}" data-tnom="${esc(t.id)}" maxlength="30" autocomplete="off" value="${esc(P.tn?.[t.id] ?? t.name)}"></label><p class="tla">Cochez pour ajouter, décochez pour retirer.</p><div class="chk">${g.filter(p => M.includes(p) || libre(p)).map(p => coche(p)).join('')}</div>${D.length ? `<p class="tla">Déplacer depuis une autre Team</p><div class="chk">${D.map(p => coche(p, L.find(x => x.members.includes(p.code)).name)).join('')}</div>` : ''}<div class="row">${M.length ? `<button class="p" data-a="tfin" data-v="${esc(t.id)}">Verrouiller la Team</button><button data-a="tqr" data-v="${esc(t.id)}">${P.qr?.id === t.id ? 'Masquer son QR' : 'Afficher son QR'}</button>` : ''}${sure(['trm', t.id], 'Supprimer', 'Confirmer la suppression')}</div>${P.qr?.kind === 'team' && P.qr.id === t.id ? card(t.name, gr(t.group), 'team', t.key, 1) : ''}` : `<ul>${M.map(p => `<li>${nom(p)}</li>`).join('')}</ul><div class="row"><button data-a="tmod" data-v="${esc(t.id)}" aria-label="Modifier ${esc(t.name)}">Modifier</button></div>`}</div>`;
   };
   return `<div class="bar"><label>Année<select id="tan">${opt(annees().map(a => [String(a), String(a)]), String(y))}</select></label><label>Groupe<select id="tgr">${opt([['', 'Tous les groupes'], ...G.map(g => [g.id, g.name])], P.tg || '')}</select></label><button data-a="refresh">Actualiser</button></div>${msg()}
 <section class="lib2"><div><h2>Teams constituées (${L.length + O.length})</h2>${G.length ? `<p>${ppl.length - seuls.length} participant${ppl.length - seuls.length > 1 ? 's' : ''} sur ${ppl.length} dans une Team.</p>` : `<p>Aucun groupe en ${y}. Créez-le dans Membres.</p>`}
 <div class="tls">${L.sort((a, b) => a.name.localeCompare(b.name, 'fr', { numeric: true })).map(carte).join('')}${O.map(e => `<div class="pan tl"><div class="tlh"><div><h3>${esc(e.name)}</h3><p>${P.tg ? '' : esc(gr(e.g)) + '<br>'}validation en cours sur l'iPad</p></div>${cad(e.id, e.name, false)}</div><ul>${P.people.filter(p => e.m.includes(refDe(p))).map(p => `<li>${nom(p)}</li>`).join('')}</ul></div>`).join('')}</div>
 ${seuls.length && seuls.length < ppl.length ? `<h3>Sans Team (${seuls.length})</h3><p class="seuls">${seuls.map(nom).join(', ')}</p>` : ''}
 ${G.length ? P.tg || G.length === 1 ? `<div class="bar tnew"><label>Nouvelle Team<input id="n-team" data-d="t" maxlength="30" value="${esc(draft.t ?? '')}"></label><button data-a="newteam">Créer la Team</button></div>` : '<p>Pour créer une Team vous-même, choisissez d\'abord un groupe.</p>' : ''}</div>
-<div class="libq">${card('Appli Team vierge', 'À scanner avec chaque iPad', 'vierge', P.cons.id, 1)}${APP === 'demo' ? `<button class="p" data-a="asvierge">Ouvrir l'appli Team vierge</button>` : ''}</div></section>`;
+<div class="libq">${card('Appli Team vierge', 'À scanner avec chaque iPad', 'vierge', P.cons.id, 1)}${APP === 'demo' ? `<button class="p" data-a="asvierge">Ouvrir l'appli Team vierge</button>` : ''}${viergeView(ids)}</div></section>`;
 };
-const viergeView = C => {
-  if (!P.cons) return ''; const ids = C.G.map(g => g.id), n = P.teams.filter(t => t.cons && ids.includes(t.group)).length + orphelines().filter(e => ids.includes(e.g)).length;
-  return `<section class="lk"><h2>iPad en mode vierge</h2><p>${n ? `${pl(n, 'Team')} constituée${n > 1 ? 's' : ''} par les étudiants. Leurs iPad reviennent au choix du groupe, prêts pour les suivants. Tous les résultats sont conservés.` : "Aucune Team constituée par les étudiants : les iPad sont déjà prêts."}</p>${n ? sure(['vierge', ids.join('.')], 'Remettre les iPad en mode vierge', `Confirmer : libérer ${pl(n, 'Team')}`) : ''}</section>`;
+async function renomme(id, v) {
+  const t = P.teams.find(y => y.id === id), n = v.replace(/\s+/g, ' ').trim().slice(0, 30); if (!t || !n || n === t.name) { delete P.tn?.[id]; return true; }
+  if (P.teams.some(y => y !== t && y.group === t.group && slug(y.name) === slug(n))) { say(`« ${n} » existe déjà dans ce groupe.`); return false; }
+  delete P.tn?.[id]; t.name = n; await db.patch('teams/' + t.id, { name: n }); await syncTeam(t); return true;
+}
+const viergeView = ids => {   // dans Prof > Teams, pour les groupes affichés
+  const n = P.teams.filter(t => t.members.length && ids.includes(t.group)).length + orphelines().filter(e => ids.includes(e.g)).length; if (!P.cons || !n) return '';
+  return `<div class="pan vrg"><h3>iPad en mode vierge</h3><p>En fin de séance : les iPad ${n > 1 ? `des ${n} Teams affichées` : 'de la Team affichée'} reviennent au choix du groupe.</p><p>Les Teams faites par les étudiants sont dissoutes, les vôtres sont gardées. Tous les résultats sont conservés.</p>${sure(['vierge', ids.join('.')], 'Remettre les iPad en mode vierge', `Confirmer pour ${pl(n, 'Team')}`)}</div>`;
 };
 // Appli Team vierge
-let vi = null, aVider = false, aRelire = false;
+let vi = null, aVider = '', aRelire = false;   // aVider : clé du QR vierge à rouvrir
 const viG = () => vi.d?.groupes?.find(g => g.id === vi.g), slug = n => simple(n).replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
 const viNom = () => { if (vi.nom != null) return vi.nom; const L = vi.eq.filter(e => e.g === vi.g).flatMap(e => [slug(e.name), e.id.slice(vi.g.length + 1)]); for (let i = 0; i < 26; i++) { const n = 'Team ' + String.fromCharCode(65 + i); if (!L.includes(slug(n))) return n; } return ''; };
 const viPris = () => Object.fromEntries(vi.eq.flatMap(e => e.m.map(r => [r, e.name])));
@@ -962,14 +977,14 @@ ${E.length ? `<h3>Teams déjà constituées</h3><ul class="ve">${E.map(e => `<li
 };
 // L'enseignant a modifié la Team ou remis les iPad en mode vierge : appliqué dès que le test en cours est terminé
 function suivreAcces(k) {
-  seances.acces?.(); aVider = aRelire = false; if (team) { seances.vi?.(); seances.vi = null; } seances.acces = team && db.suivreDoc('teamAccess/' + k, x => {
+  seances.acces?.(); aVider = ''; aRelire = false; if (team) { seances.vi?.(); seances.vi = null; } seances.acces = team && db.suivreDoc('teamAccess/' + k, x => {
     if (team?.key !== k) return; const s = y => JSON.stringify([y.name, y.members, !!y.ouv]);
-    if (!x) aVider = !!team.cons; else { aVider = false; aRelire = s(x) !== s(team); } if (aVider || aRelire) applique();
+    if (!x) aVider = team.cons || ''; else { aVider = x.raz && x.raz !== team.raz ? x.vers : ''; aRelire = !aVider && s(x) !== s(team); if (aVider) ls.set('cp-raz', `${k}:${x.raz}`); } if (aVider || aRelire) applique();
   });
 }
 function applique() {
   if (!(aVider || aRelire) || view() !== 'team' || !team || (run && !verrou()) || ess) return; if (busy) { setTimeout(applique, 200); return; }
-  act(async () => { const { cons, key } = team; if (aVider) { aVider = false; await vider(cons); } else { aRelire = false; await loadTeam(key); } });
+  act(async () => { const { key } = team, c = aVider; if (c) { aVider = ''; await vider(c); } else { aRelire = false; await loadTeam(key); } });
 }
 async function vider(c) { run = null; keepRun(); lire = null; alerte = null; manual = false; fi = false; clear(); awake(false); seances.team?.(); ls.set('cp-pend', ''); await loadVierge(c); }
 
@@ -1081,7 +1096,7 @@ const A = {
   cur(v) { manual = false; clear(); cur = v; fi = true; if (view() === 'team') { lire = test(v).cons && !verrou() ? { eq: 1 } : null; scrollTo(0, 0); } }, fermer() { manual = false; clear(); fi = false; },
   affi(v) { ls.set('cp-affiche', v); },
   ttab(v) { clear(); fi = false; ttab = v; scrollTo(0, 0); },
-  itab(v) { note = ''; fi = false; itab = v; scrollTo(0, 0); }, tab(v) { clear(); P.tab = v; P.qr = null; P.te = {}; P.refus = null; }, ed(v) { note = ''; P.ed = v; }, noqr() { P.qr = null; },
+  itab(v) { note = ''; fi = false; itab = v; scrollTo(0, 0); }, tab(v) { clear(); P.tab = v; P.qr = null; P.te = {}; P.refus = null; }, ed(v) { note = ''; P.ed = v; neufAnim(test(v)); }, noqr() { P.qr = null; },
   go() {
     note = ''; if (t0) { stop(); return; } t0 = performance.now(); const loss = test(cur).mode === 'loss';
     tick = setInterval(() => { if (loss && secs() >= LIMIT) { stop(); el = LIMIT * 1000; draft[0] = String(draft.loss || 0); note = 'Une minute écoulée : le test est terminé.'; draw(); return; } const c = $('#clk'); if (c) c.textContent = clock(); }, 100);
@@ -1134,7 +1149,9 @@ const A = {
   },
   async vierge(v) {
     if (!confirmed('vierge', v)) return; const ids = v.split('.'), L = P.teams.filter(t => t.cons && ids.includes(t.group)), O = orphelines().filter(e => ids.includes(e.g));
-    for (const t of L) await oteTeam(t); for (const e of O) await oteEq(e.id); note = 'Les iPad sont en mode vierge. Un iPad éteint ou sans réseau le sera à sa prochaine connexion.';
+    for (const t of L) await oteTeam(t); for (const e of O) await oteEq(e.id);
+    for (const t of P.teams.filter(t => !t.cons && t.members.length && ids.includes(t.group))) { t.raz = Date.now(); await db.patch('teams/' + t.id, { raz: t.raz }); await syncTeam(t); }   // Team du prof : gardée, avec le même QR
+    note = 'Les iPad sont en mode vierge. Un iPad éteint ou sans réseau le sera à sa prochaine connexion.';
   },
   async asvierge() { await loadVierge(P.cons.id); location.hash = 'team'; return true; },
   vm(v) { note = ''; if (vi.m.includes(v)) vi.m = vi.m.filter(r => r !== v); else if (vi.m.length >= TMAX) note = `Une Team compte ${TMAX} membres au plus.`; else vi.m.push(v); },
@@ -1150,7 +1167,7 @@ const A = {
       note = a.length ? `${a.map(r => viG()?.m.find(x => x.r === r)?.n).join(', ')} : déjà dans une autre Team.` : vi.eq.some(x => x.id === p.e) ? `« ${name} » vient d'être pris : changez le nom.` : 'La Team n\'a pas pu être validée. Réessayez.'; return;
     }
     try { await finitTeam(p); scrollTo(0, 0); } catch (e) { note = 'Connexion coupée pendant la validation. Rechargez cette page une fois le réseau revenu.'; }
-  }, tfin(v) { note = ''; delete P.te?.[v]; },
+  }, async tfin(v) { note = ''; const e = document.getElementById('tn-' + v); if (e && !await renomme(v, e.value)) { note = 'Ce nom existe déjà dans ce groupe.'; return; } delete P.te?.[v]; },
   async renew(v) {   // même personne, nouveau code secret : tout est recopié avant d'effacer l'ancien accès
     if (!confirmed('renew', v)) return; const p = P.people.find(x => x.code === v), c = code22(), { num: n, group, pub, age, sex, consent, ident } = p;
     const q = { num: n, group, pub, age, sex, consent, active: true, ...(ident ? { ident } : {}) }; await db.set('profiles/' + c, q);
@@ -1182,9 +1199,9 @@ const A = {
   copy() { const c = $('#csv'); navigator.clipboard?.writeText(c.value).then(() => say('Export copié.'), () => { c.select(); say('Copie refusée : le texte est sélectionné, copiez-le au clavier.'); }); return true; },
   url() { const u = field('#url'); if (u && !/^https:\/\/\S+$/.test(u)) { note = "L'adresse doit commencer par https://"; return; } ls.set('cp-url', u && !/\/([^/]*\.html)?$/.test(u.replace(/^https:\/\/[^/]+$/, '$&/')) ? u + '/' : u.replace(/^https:\/\/[^/]+$/, '$&/')); note = 'Adresse enregistrée.'; },
   bil(v) { note = ''; P.qr = { kind: 'bil', id: v }; scrollTo(0, 0); },
-  pres() { presente(test(P.ed || cur)); return true; }, presfin() { $('.pl')?.ferme(); return true; },
-  pfiche() { paper('fas', (P.vue ? ficheS : ficheT)(test(P.ed || cur)).replaceAll('id="fd"', 'id="fdp"').replaceAll('url(#fd)', 'url(#fdp)').replaceAll('id="fp"', 'id="fpp"').replaceAll('url(#fp)', 'url(#fpp)'), ajuste); return true; },
-  fvue(v) { P.vue = v; },
+  pres() { presente(test(P.ed || cur)); return true; }, presfin() { $('.pl[role=dialog]')?.ferme(); return true; },
+  pfiche() { paper('fas', (P.vue === 's' ? ficheS : ficheT)(test(P.ed || cur)).replaceAll('id="fd"', 'id="fdp"').replaceAll('url(#fd)', 'url(#fdp)').replaceAll('id="fp"', 'id="fpp"').replaceAll('url(#fp)', 'url(#fpp)'), ajuste); return true; },
+  fvue(v) { P.vue = v; P.edit = false; neufAnim(test(P.ed || cur)); },
   pbil() { paper('bils', sheet(me, stats?.name || '')); return true; }, pbils() { paper('bils', inGroup().filter(p => p.res.length).map(p => sheet(p, gname())).join('')); return true; },
   qrpdf(v) {
     if (!base()) { note = "Renseignez d'abord l'adresse de l'appli dans Paramètres."; return; }
@@ -1200,8 +1217,8 @@ const A = {
 };
 const act = async f => { if (busy) return; busy = true; try { const fini = await f() === true; if (db?.teacher && view() === 'prof') await publieCons(); if (!fini) draw(); } catch (e) { note = errTxt(e); draw(); } finally { busy = false; } };
 document.addEventListener('click', e => { const b = e.target.closest('[data-a]'); if (!b) return; if (draft.sure && !b.classList.contains('x')) delete draft.sure; act(() => A[b.dataset.a](b.dataset.v)); });
-document.addEventListener('keydown', e => { if (e.key === 'Escape' && $('.pl')) { $('.pl').ferme(); return; } if (e.key === 'Escape' && $('.fiche') && !aide && !alerte) { act(() => A.fermer()); return; } if (e.key === 'Enter' && e.target.id === 'ev') { e.target.blur(); return; } if (e.key === 'Enter' && e.target.closest('.gate')) $('.gate button').click(); });
-document.addEventListener('input', e => { const x = e.target, d = x.dataset; if (x.id === 'ev') { const v = num(x.value); ess.v = v !== null && v >= MES[ess.id].bas && v <= MES[ess.id].lim ? +v.toFixed(2) : null; essShow('in'); return; } if (d.try) draft[d.try] = x.value; else if (x.id === 'vnom') vi.nom = x.value; else if (x.id === 'resp') draft.ok = x.checked; else if (x.id === 'rok') { run.ok = x.checked; keepRun(); } else if (d.d) draft[d.d] = x.value; });
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && $('.pl[role=dialog]')) { $('.pl[role=dialog]').ferme(); return; } if (e.key === 'Escape' && $('.fiche') && !aide && !alerte) { act(() => A.fermer()); return; } if (e.key === 'Enter' && e.target.id === 'ev') { e.target.blur(); return; } if (e.key === 'Enter' && e.target.closest('.gate')) $('.gate button').click(); });
+document.addEventListener('input', e => { const x = e.target, d = x.dataset; if (x.id === 'ev') { const v = num(x.value); ess.v = v !== null && v >= MES[ess.id].bas && v <= MES[ess.id].lim ? +v.toFixed(2) : null; essShow('in'); return; } if (d.try) draft[d.try] = x.value; else if (x.id === 'vnom') vi.nom = x.value; else if (d.tnom) P.tn = { ...P.tn, [d.tnom]: x.value }; else if (x.id === 'resp') draft.ok = x.checked; else if (x.id === 'rok') { run.ok = x.checked; keepRun(); } else if (d.d) draft[d.d] = x.value; });
 document.addEventListener('change', e => {
   if (e.target.id === 'impfile') { const f = e.target.files[0]; if (f) act(() => lireGroupes(f)); return; }
   if (e.target.id === 'sonfile') { const f = e.target.files[0]; if (f) act(async () => { if (f.size !== MP3.size) { note = "Ce fichier n'est pas la bande-son sur laquelle la jauge est calée."; return; } mp3 = f; note = 'Bande-son prête.'; await idb(o => o.put(f, 'nav')).catch(() => { note = 'Bande-son prête pour cette fois : cet appareil ne peut pas la garder.'; }); }); return; }
@@ -1232,26 +1249,26 @@ document.addEventListener('change', e => {
     if (c.empty) { if (r) await delResult(p, r); note = `${nomOuNum(p)} : résultat effacé.`; }
     else if (c.err) { draft[key] = raw; note = `${nomOuNum(p)} : ${c.err[0].toLowerCase()}${c.err.slice(1)}`; }
     else { await addResult(p, t, c.v, r ? r.ok : true, 'team', c.tries, r); if (r) await delResult(p, r); note = `${nomOuNum(p)} : ${fmt(c.v, t)} ${unit(t, c.v)}, enregistré.`; } }); }
-  else if (d.tnom) later(async () => { const t = P.teams.find(y => y.id === d.tnom), n = x.value.replace(/\s+/g, ' ').trim().slice(0, 30); if (!t || !n || n === t.name) return; if (P.teams.some(y => y !== t && y.group === t.group && slug(y.name) === slug(n))) { note = `« ${n} » existe déjà dans ce groupe.`; return; } t.name = n; await db.patch('teams/' + t.id, { name: n }); await syncTeam(t); note = ''; });
+  else if (d.tnom) renomme(d.tnom, x.value).catch(e => say(errTxt(e)));
   else if (d.k) later(async () => { const p = mates[d.k], t = test(cur), r = last(p, t.id); await addResult(p, t, r.v, x.checked, 'team', r.tries, r); await delResult(p, r); });
 });
 
 const view = () => APP !== 'demo' ? APP : ['individuel', 'team', 'prof'].includes(location.hash.slice(1)) ? location.hash.slice(1) : 'individuel';
 function draw() {
   if (verrou()) { ess = null; lire = null; alerte = null; }
-  const f = document.activeElement?.id; if (run && (view() === 'prof' || !runner())) run = null;
+  const ae = document.activeElement, f = ae?.id, car = /^(tn-|n-team$|vnom$)/.test(f) ? ae.selectionStart : null; if (run && (view() === 'prof' || !runner())) run = null;
   if (lire && (view() === 'prof' || (view() === 'team') !== !!lire.eq)) lire = null;
   if (son && view() !== 'prof') sonStop(); if (alerte && (view() === 'prof' || !(view() === 'team' ? mates : [me]).includes(alerte.p))) alerte = null;
   if (ess && (view() === 'prof' || !jumper())) ess = null;
   if (view() === 'individuel' && ((run && !verrou()) || ess)) fi = false;   // au retour du test : les tuiles, avec le message
-  document.body.classList.toggle('fige', fi && view() === 'individuel' && itab === 'tests'); document.body.classList.toggle('running', !!((run && !verrou()) || son || ess || lire)); $('#app').innerHTML = (son ? sonView() : run && !verrou() ? liveView() : ess ? essView() : lire ? lireView() : accueil() + V[view()]()) + (aide && view() !== 'prof' ? help(run && !verrou() ? test('nav') : test(cur)) : '') + (alerte ? alerteView() : ''); profAlerte();
+  document.body.classList.toggle('fige', fi && view() === 'individuel' && itab === 'tests'); document.body.classList.toggle('running', !!((run && !verrou()) || son || ess || lire)); $('#app').innerHTML = (son ? sonView() : run && !verrou() ? liveView() : ess ? essView() : lire ? lireView() : accueil() + V[view()]()) + (aide && view() !== 'prof' ? help(run && !verrou() ? test('nav') : test(cur)) : '') + (alerte ? alerteView() : ''); presIns(); profAlerte();
   document.querySelectorAll('header nav a').forEach(a => a.hash.slice(1) === view() ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'));
-  if (f) document.getElementById(f)?.focus({ preventScroll: true });
+  if (f) { const e = document.getElementById(f); e?.focus({ preventScroll: true }); if (car != null) e?.setSelectionRange?.(car, car); }
   if (aVider || aRelire) setTimeout(applique);
 }
 const K = { c: 'cp-code', t: 'cp-team' };
 // Le code reste dans l'adresse : sur Safari, l'appli ajoutée au Dock ou à l'écran d'accueil rouvre cette adresse.
-function keep(k, c) { ls.set(K[k], c); history.replaceState(null, '', k === 't' && team?.cons ? `#e=${team.cons}&t=${c}` : `#${k}=${c}`); }
+function keep(k, c) { ls.set(K[k], c); if (k === 't' && team) ls.set('cp-raz', `${c}:${team.raz || 0}`); history.replaceState(null, '', k === 't' && team?.cons ? `#e=${team.cons}&t=${c}` : `#${k}=${c}`); }
 async function openFromLink() {
   // iPad ouvert avec le QR vierge : reprend la Team constituée dessus tant que l'enseignant ne l'a pas libérée, sinon choix du groupe
   const e = APP === 'team' && (location.hash.match(/^#e=([A-Za-z0-9]{8,40})/) || [])[1];
@@ -1261,11 +1278,18 @@ async function openFromLink() {
   }
   const k = APP === 'team' ? 't' : 'c', c = (location.hash.match(/^#[ct]=([A-Za-z0-9]{8,40})$/) || [])[1] || ls.get(K[k]) || (db.demo ? (k === 't' ? DEMO.team : DEMO.me) : '');
   if (!c || (!db.demo && c.startsWith('Demo'))) return;   // code gardé d'une démonstration ouverte ici auparavant
-  await go(k, c); if (k === 't' && !team && ls.get('cp-vierge')) { await loadVierge(ls.get('cp-vierge')); if (vi) return; }
+  const [rk, rz] = ls.get('cp-raz').split(':'), garde = k === 't' && !ls.get(K.t) && installed;
+  await go(k, c);
+  // Team du prof remise en mode vierge : iPad éteint à ce moment-là, ou icône de l'écran d'accueil qui rouvre toujours la même Team
+  if (k === 't' && team?.raz && team.vers && rk === c) {
+    if (+rz !== team.raz) { const { raz, vers } = team; ls.set('cp-raz', `${c}:${raz}`); await vider(vers); if (vi) return; await go(k, c); }
+    else if (garde && (await db.get('constitution/' + team.vers))?.open) { await vider(team.vers); return; }
+  }
+  if (k === 't' && !team && ls.get('cp-vierge')) { await loadVierge(ls.get('cp-vierge')); if (vi) return; }
   if (k === 'c' ? me : team) keep(k, c); else note = 'Ce QR code ne fonctionne plus. Demandez-en un nouveau.';
 }
 addEventListener('hashchange', () => act(async () => { clear(); fi = false; if (APP === 'demo') await demoLoad(); else if (APP !== 'prof') await openFromLink(); }));
-async function demoLoad() { if (view() === 'prof') await loadProf(); else { if (me) await loadMe(me.code); if (!me) await loadMe(DEMO.me); if (vi && !team) await loadVierge(vi.k); else if (team?.cons) { const { key, cons } = team; await loadTeam(key); if (!team) await vider(cons); } else if (team) { mates = (await Promise.all(team.members.map(loadPerson))).filter(Boolean); tstats = mates[0] ? await db.get('stats/' + mates[0].pub) : null; } else await loadTeam(DEMO.team); } }
+async function demoLoad() { if (view() === 'prof') await loadProf(); else { if (me) await loadMe(me.code); if (!me) await loadMe(DEMO.me); if (vi && !team) await loadVierge(vi.k); else if (team) { const { key, cons, raz } = team; await loadTeam(key); if (!team) await (cons ? vider(cons) : loadTeam(DEMO.team)); else if (team.raz !== raz) await vider(team.vers); } else await loadTeam(DEMO.team); } }
 async function start(saved) {
   try {
     const cfg = APP === 'demo' ? null : window.CP_CONFIG?.FIREBASE;

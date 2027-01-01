@@ -48,7 +48,7 @@ Prof > Résultats : l'interrupteur d'un groupe passe ses applis individuelle et 
 
 ## Teams constituées par les étudiants
 
-Publier d'abord `firestore.rules` (console Firebase > Firestore > Règles). Prof > Teams : l'interrupteur ouvre la constitution pour une année. Chaque iPad scanne le QR de l'appli Team vierge, toujours le même. Les étudiants choisissent leur groupe et leurs membres, puis valident ; l'enseignant peut toujours modifier, déplacer, renommer ou supprimer. Tant que l'interrupteur est activé, les noms de l'année choisie sont lisibles avec ce QR : le désactiver une fois les Teams faites. Prof > Résultats > « Remettre les iPad en mode vierge » dissout les Teams faites par les étudiants et conserve tous les résultats.
+Publier d'abord `firestore.rules` (console Firebase > Firestore > Règles). Prof > Teams : l'interrupteur ouvre la constitution pour une année. Chaque iPad scanne le QR de l'appli Team vierge, toujours le même. Les étudiants choisissent leur groupe et leurs membres, puis valident ; l'enseignant peut toujours modifier, déplacer, renommer ou supprimer. Tant que l'interrupteur est activé, les noms de l'année choisie sont lisibles avec ce QR : le désactiver une fois les Teams faites. Prof > Teams > « Remettre les iPad en mode vierge » ramène les iPad des Teams affichées au choix du groupe : les Teams faites par les étudiants sont dissoutes, celles de l'enseignant sont gardées avec le même QR, tous les résultats sont conservés.
 
 ## Importer des groupes avec leurs résultats
 
