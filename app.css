@@ -322,3 +322,11 @@ nav.four.nt{grid-template-columns:repeat(3,minmax(0,1fr));max-width:560px}.tinf{
 @media (max-width:600px){.splein .fs{border-spacing:2px 4px;font-size:14px}.splein .fs tbody th{font-size:12px}.splein .fs th,.splein .fs td{padding-inline:1px}}
 /* Fin de séance : bandeau compact */
 .rfin .lk h2{font-size:21px;margin-bottom:2px}.rfin .lk p{font-size:15px;line-height:1.35;margin:0 0 8px}.rfin .sws{grid-template-columns:repeat(auto-fill,minmax(138px,1fr));gap:8px;margin-top:0}.rfin .sw{gap:8px;padding:5px 8px;min-height:46px;border-radius:10px}.rfin .sw b{font-size:15px;line-height:1.2;overflow-wrap:anywhere}.rfin .sw small{font-size:12px;line-height:1.2;white-space:nowrap}.rfin .sw i{width:32px;height:20px}.rfin .sw i:after{top:3px;left:3px;width:14px;height:14px}.rfin .sw[aria-checked=true] i:after{left:15px}
+/* Colonne des modes centrée en hauteur sur la zone d'affichage (hauteur de la fiche interactive), à la même place dans tous les modes ; reste visible au défilement */
+.lt-m .msg:empty{display:none}
+@media(min-width:761px){.lt-m{align-self:stretch;justify-content:center;position:sticky;top:calc(var(--tete,97px) + 12px);min-height:fit-content;max-height:min((100vw - 228px)*.495,100dvh - 176px)}}
+@media(min-width:761px) and (max-aspect-ratio:1/1){.lt-m{max-height:calc(100dvh - 176px)}}
+.lt-m .ic{display:flex;align-items:center;justify-content:center;gap:8px}.lt-m .ic svg{flex:none;width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linejoin:round;stroke-linecap:round}
+@media(max-width:760px){.lt-m{gap:18px}}
+/* Place réservée : les boutons du bas ne bougent pas d'un mode à l'autre */
+@media(min-width:761px){.lt-m .am{min-height:44px}.lt-m .am.d{min-height:94px}}@media(max-width:760px){.lt-m .am:empty{display:none}}
