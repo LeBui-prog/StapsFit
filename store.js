@@ -28,6 +28,11 @@ window.CPStore = (() => {
       watchDoc(p, f) { const h = e => { if (e.key === KEY && e.newValue && m[p]) f(copy(m[p])); }; addEventListener('storage', h); return () => removeEventListener('storage', h); },
       async del(p) { delete m[p]; save(); },
       async flush() {},
+      // ops = [chemin, données ou null pour effacer, 1 si le document ne doit pas déjà exister] : tout passe, ou rien
+      async tx(ops) { if (ops.some(([p, , neuf]) => neuf && m[p])) throw { code: 'permission-denied' }; for (const [p, d] of ops) if (d) m[p] = copy(d); else delete m[p]; save(); },
+      async net(p) { return this.get(p); },
+      suivreDoc(p, f) { const h = e => { if (e.key === KEY && e.newValue) f(m[p] ? copy(m[p]) : null); }; addEventListener('storage', h); return () => removeEventListener('storage', h); },
+      suivreCol(c, f) { const n = c.split('/').length + 1, h = e => { if (e.key === KEY && e.newValue) f(pick(s => s.length === n && s.slice(0, -1).join('/') === c)); }; addEventListener('storage', h); return () => removeEventListener('storage', h); },
       reset() { m = seed(); if (upgrade) upgrade(m); save(); }
     };
   }
@@ -51,6 +56,16 @@ window.CPStore = (() => {
       async pose(p, d) { send(db.doc(p).set(d, { mergeFields: Object.keys(d) })); },
       watchDoc(p, f) { return db.doc(p).onSnapshot(q => { if (q.exists) f(doc(q)); }, e => console.warn('Suivi de la séance interrompu', e)); },
       async del(p) { send(db.doc(p).delete()); },
+      // Écritures groupées, avec le réseau seulement : tout passe, ou rien. « $now » = heure du serveur
+      async tx(ops) {
+        if (navigator.onLine === false) throw { code: 'unavailable' };
+        const v = d => Object.fromEntries(Object.entries(d).map(([k, x]) => [k, x === '$now' ? firebase.firestore.FieldValue.serverTimestamp() : x]));
+        await db.runTransaction(async t => { for (const [p, d] of ops) if (d) t.set(db.doc(p), v(d)); else t.delete(db.doc(p)); });
+      },
+      async net(p) { const d = await db.doc(p).get({ source: 'server' }); return d.exists ? doc(d) : null; },
+      // null = effacé d'après le serveur ; une absence lue hors ligne est ignorée
+      suivreDoc(p, f) { return db.doc(p).onSnapshot(q => { if (q.exists) f(doc(q)); else if (!q.metadata.fromCache) f(null); }, e => console.warn('Suivi interrompu', e)); },
+      suivreCol(c, f) { return db.collection(c).onSnapshot(q => f(q.docs.map(doc)), e => console.warn('Suivi interrompu', e)); },
       // Attend l'envoi des écritures en attente, une minute au plus (hors ligne, elles partent au retour du réseau)
       async flush() { await Promise.race([db.waitForPendingWrites(), new Promise(f => setTimeout(f, 6e4))]); },
       async login(mail, pw) { await firebase.auth().signInWithEmailAndPassword(mail, pw); return s.check(); },

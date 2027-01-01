@@ -46,6 +46,10 @@ Un résultat qui prend la place d'un autre sur le podium attend la validation de
 
 Prof > Résultats : l'interrupteur d'un groupe passe ses applis individuelle et Team en consultation uniquement ; il se rouvre au même endroit. Le blocage est appliqué à l'écran et par la base, à condition d'avoir publié la dernière version de `firestore.rules`. Un résultat saisi sans réseau dans les 12 heures avant la fermeture est encore accepté au retour du réseau.
 
+## Teams constituées par les étudiants
+
+Publier d'abord `firestore.rules` (console Firebase > Firestore > Règles). Prof > Teams : l'interrupteur ouvre la constitution pour une année. Chaque iPad scanne le QR de l'appli Team vierge, toujours le même. Les étudiants choisissent leur groupe et leurs membres, puis valident ; l'enseignant peut toujours modifier, déplacer, renommer ou supprimer. Tant que l'interrupteur est activé, les noms de l'année choisie sont lisibles avec ce QR : le désactiver une fois les Teams faites. Prof > Résultats > « Remettre les iPad en mode vierge » dissout les Teams faites par les étudiants et conserve tous les résultats.
+
 ## Importer des groupes avec leurs résultats
 
 Prof > Membres > « Importer des groupes avec leurs résultats » : fichier CSV, une ligne par participant, avec les colonnes `annee`, `groupe`, `nom`, `prenom`, `genre` (F ou G), puis une colonne par test, au nom exact du test. Un « ? » après une valeur la met à vérifier. « Retirer cet import » efface ces groupes et leurs résultats sans toucher à la base anonyme. Ce fichier contient des noms : ne jamais le déposer sur GitHub.

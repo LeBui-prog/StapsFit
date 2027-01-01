@@ -40,11 +40,60 @@ service cloud.firestore {
       allow write: if isTeacher();
     }
     match /groups/{id} { allow read, write: if isTeacher(); }
-    match /teams/{id} { allow read, write: if isTeacher(); }
+    match /teams/{id} {
+      allow read, write: if isTeacher();
+      // Team validée sur un iPad : seulement si elle vient d'être réservée, et jamais modifiable ensuite
+      allow create: if consOuverte(request.resource.data.cons)
+        && request.resource.data.keys().hasOnly(['name', 'group', 'members', 'key', 'cons'])
+        && request.resource.data.key is string && request.resource.data.key.matches('^[A-Za-z0-9]{22}$')
+        && request.resource.data.members is list
+        && reservee(request.resource.data.cons, id).name == request.resource.data.name
+        && reservee(request.resource.data.cons, id).g == request.resource.data.group
+        && reservee(request.resource.data.cons, id).m.size() == request.resource.data.members.size();
+    }
+    function consOuverte(cons) {
+      return cons is string && get(/databases/$(database)/documents/constitution/$(cons)).data.open == true;
+    }
+    function reservee(cons, id) { return get(/databases/$(database)/documents/constitution/$(cons)/equipes/$(id)).data; }
+
+    // Constitution des Teams par les étudiants : l'identifiant est la clé secrète du QR vierge.
+    // Noms sans code secret, présents seulement pendant que l'enseignant laisse la constitution ouverte.
+    match /constitution/{cons} {
+      allow get: if true;
+      allow list, write: if isTeacher();
+      match /equipes/{id} {
+        allow read: if isTeacher() || consOuverte(cons);
+        allow create: if isTeacher() || (consOuverte(cons)
+          && request.resource.data.keys().hasOnly(['name', 'g', 'm', 'ouv'])
+          && request.resource.data.name is string && request.resource.data.name.size() > 0 && request.resource.data.name.size() <= 30
+          && request.resource.data.g is string && request.resource.data.ouv == false
+          && request.resource.data.m is list && request.resource.data.m.size() >= 2 && request.resource.data.m.size() <= 12);
+        allow update, delete: if isTeacher();
+      }
+      // Un participant ne peut être réservé que par une seule Team, créée au même instant
+      match /prises/{r} {
+        allow read, update, delete: if isTeacher();
+        allow create: if isTeacher() || (consOuverte(cons)
+          && request.resource.data.keys().hasOnly(['e', 'at']) && request.resource.data.at == request.time
+          && exists(/databases/$(database)/documents/constitution/$(cons)/codes/$(r))
+          && !exists(/databases/$(database)/documents/constitution/$(cons)/equipes/$(request.resource.data.e))
+          && getAfter(/databases/$(database)/documents/constitution/$(cons)/equipes/$(request.resource.data.e)).data.m.hasAny([r]));
+      }
+      // Code secret d'un participant : lisible dix minutes après la validation de sa Team, le temps d'ouvrir celle-ci
+      match /codes/{r} {
+        allow get: if isTeacher() || (consOuverte(cons)
+          && request.time < get(/databases/$(database)/documents/constitution/$(cons)/prises/$(r)).data.at + duration.value(10, 'm'));
+        allow list, write: if isTeacher();
+      }
+    }
 
     // QR d'une Team : l'identifiant est la clé secrète. Lisible si on la connaît, jamais listable
     match /teamAccess/{key} {
       allow get: if true;
+      allow create: if consOuverte(request.resource.data.cons)
+        && request.resource.data.keys().hasOnly(['name', 'members', 'e', 'cons']) && request.resource.data.members is list
+        && getAfter(/databases/$(database)/documents/teams/$(request.resource.data.e)).data.key == key
+        && getAfter(/databases/$(database)/documents/teams/$(request.resource.data.e)).data.cons == request.resource.data.cons;
       allow list, write: if isTeacher();
     }
     // Valeurs du groupe, sans code ni numéro, publiées par l'appli Prof

@@ -94,7 +94,7 @@ const sansBar = t => +!Object.values(t.lv || {}).some(L => L.some(h => h.s != nu
 const loadTests = async () => { tests = (await db.list('tests')).sort((a, b) => sansBar(a) - sansBar(b) || a.rank - b.rank); for (const t of tests) { t.lvs ??= window.CP_LEVELS_STAPS?.[t.id]; if (t.id === 'sit' && t.lv?.H?.[2]?.s === 9.2) t.lv.H[2].s = 9.8; if (t.id === 'terrain' && !net(t.cons)) { t.cons = TESTS.terrain.cons; t.src ||= TESTS.terrain.src; } if (t.id === 'smbt' && !net(t.place)) t.place = TESTS[t.id].place; for (const k of ['cons', 'stop', 'place']) if (t.id === 'nav' && t[k] === window.CP_ANCIEN?.[k]) t[k] = TESTS.nav[k]; } if (!tests.some(t => t.id === cur)) cur = tests[0]?.id || ''; };
 const loadPerson = async c => { const p = await db.get('profiles/' + c); if (!p || !p.active) return null; p.code = c; [p.res, p.id] = await Promise.all([db.list(`profiles/${c}/results`), db.get('names/' + c).catch(() => null)]); return p; };
 async function loadMe(c) { me = await loadPerson(c); stats = me ? await db.get('stats/' + me.pub).catch(() => null) : null; if (me && !me.sex) itab = 'profil'; suivreSeance('individuel', me?.pub); }
-async function loadTeam(k) { team = await db.get('teamAccess/' + k); mates = team ? (await Promise.all(team.members.map(c => loadPerson(c).catch(() => null)))).filter(Boolean).sort((a, b) => a.num - b.num) : []; tstats = mates[0] ? await db.get('stats/' + mates[0].pub).catch(() => null) : null; suivreSeance('team', mates[0]?.pub); }
+async function loadTeam(k) { team = await db.get('teamAccess/' + k); if (team) team.key = k; mates = team ? (await Promise.all(team.members.map(c => loadPerson(c).catch(() => null)))).filter(Boolean).sort((a, b) => a.num - b.num) : []; tstats = mates[0] ? await db.get('stats/' + mates[0].pub).catch(() => null) : null; suivreSeance('team', mates[0]?.pub); suivreAcces(k); }
 // L'enseignant ferme ou rouvre la saisie : l'appli déjà ouverte suit aussitôt. Une course en cours est gardée et reprend si la saisie est rouverte dans l'heure.
 const seances = {};
 function suivreSeance(k, pub) {
@@ -114,7 +114,7 @@ async function loadProf() {
   P.people = all.filter(p => p.active); P.old = all.filter(p => !p.active);   // anciens titulaires d'un numéro : restent dans la base anonyme
   if (!P.groups.some(x => x.id === P.gid)) P.gid = P.groups[0]?.id || '';
   for (const p of P.people) if (!p.ident) await donneCode(p);
-  await publish(); await publishRef(); suivre();
+  await publish(); await publishRef(); suivre(); await loadCons(); await publieCons();
 }
 // Onglet Résultats : une année, tous ses groupes ou un seul (P.rg), un genre. Par défaut, la dernière année qui a des résultats
 const annees = () => { const y = [2024, 2025, 2026, annee(Date.now()), ...P.groups.map(anGr)], a = Math.min(...y); return Array.from({ length: Math.max(...y) - a + 1 }, (_, i) => a + i); };
@@ -267,14 +267,14 @@ async function publishRef() {
   for (const x of tests) for (const s of ['F', 'H']) { const a = rows.filter(r => r.t === x.id && r.s === s).map(r => r.v).sort((p, q) => p - q); if (a.length >= MIN_REF) (t[x.id] ??= {})[s] = { n: a.length, q: Array.from({ length: 19 }, (_, i) => quant(a, (i + 1) / 20)) }; }
   await db.set('refs/base', { label: 'Base anonyme', t });
 }
-const syncTeam = t => db.set('teamAccess/' + t.key, { name: t.name, members: t.members });
+const syncTeam = t => db.set('teamAccess/' + t.key, { name: t.name, members: t.members, ...(t.cons ? { e: t.id, cons: t.cons, ouv: !!P.te?.[t.id] } : {}) });
 const addResult = async (p, t, v, ok, by, tries, o, muet) => { if (verrou()) throw FERME; const d = { test: t.id, v, ok, at: Date.now(), by, ...(tries ? { tries } : {}) }, id = `${t.id}-${d.at}`; await db.set(`profiles/${p.code}/results/${id}`, d); const r = { ...d, id }; p.res.push(r); if (!muet) guette(p, t, r, o); };
 const delResult = async (p, r) => { if (verrou()) throw FERME; await db.del(`profiles/${p.code}/results/${r.id}`); p.res = p.res.filter(x => x !== r); };
 
 // ---- QR codes ----
 const embedded = self !== top;
 const base = () => (ls.get('cp-url') || (embedded || location.protocol === 'file:' ? '' : location.href.split(/[?#]/)[0])).replace(/[^/]*$/, '');
-const link = (kind, c) => base() ? `${base()}${kind === 'team' ? 'team.html#t=' : 'individuel.html#c='}${c}` : '';
+const link = (kind, c) => base() ? `${base()}${{ team: 'team.html#t=', vierge: 'team.html#e=' }[kind] || 'individuel.html#c='}${c}` : '';
 const svg = txt => { const q = qrcode(0, 'M'); q.addData(txt); q.make(); return q.createSvgTag(5, 8); };
 const card = (title, sub, kind, c, screen) => { const l = link(kind, c); return `<div class="qr"><b>${esc(title)}</b><br>${esc(sub)}${l ? svg(l) : '<p>Le QR code apparaîtra quand l\'adresse de l\'appli sera renseignée dans Paramètres.</p>'}${screen ? `<code>Code : ${esc(c)}</code>` : 'Scannez pour ouvrir votre appli'}</div>`; };
 
@@ -702,13 +702,13 @@ const V = {
     return `${bandeau()}<nav class="sub four n5" aria-label="Rubriques">${[['profil', 'Profil'], ['tests', 'Tests'], ['resultats', 'Résultats'], ['bilan', 'Bilan'], ['records', 'Records']].map(([k, l]) => `<button data-a="itab" data-v="${k}" aria-pressed="${itab === k}">${l}</button>`).join('')}</nav>${tests.length || itab === 'profil' ? IV[itab]() : '<section><p>Votre enseignant n\'a pas encore préparé les tests.</p></section>'}`;
   },
   team() {
-    if (!team) return gate("l'espace Team", 't');
+    if (!team) return vi ? viView() : gate("l'espace Team", 't');
     const t = test(cur);
     const nv = `${bandeau()}<nav class="sub four nt" aria-label="Rubriques">${[['team', 'Team'], ['ateliers', 'Ateliers'], ['records', 'Records']].map(([k, l]) => `<button data-a="ttab" data-v="${k}" aria-pressed="${ttab === k}">${l}</button>`).join('')}</nav>`;
     if (ttab === 'records') return nv + recView(tstats?.rec, tstats?.at);
     // Seuls les participants inscrits avec leur nom ; sans nom, ils restent dans les ateliers sous leur numéro
     const ins = mates.filter(nomDe);
-    if (ttab === 'team') return `${nv}<section class="narrow"><h2>${esc(team.name)}</h2><p class="tinf">${tstats?.name ? `<b>${esc(tstats.name)}</b>, ` : ''}${ins.length ? `${ins.length} participant${ins.length > 1 ? 's' : ''}` : "les noms des participants ne sont pas encore saisis"}</p>
+    if (ttab === 'team') return `${nv}<section class="narrow"><h2>${esc(team.name)}</h2>${team.cons ? `<p class="tcad${team.ouv ? ' ouv' : ''}">${team.ouv ? CADOUV + 'Votre enseignant modifie la Team' : CADENAS + 'Team constituée'}</p>` : ''}<p class="tinf">${tstats?.name ? `<b>${esc(tstats.name)}</b>, ` : ''}${ins.length ? `${ins.length} participant${ins.length > 1 ? 's' : ''}` : "les noms des participants ne sont pas encore saisis"}</p>
 ${ins.length ? `<table class="tme"><thead><tr><th>Nom</th><th>Prénom</th><th>Genre</th></tr></thead><tbody>${ins.map(p => `<tr><td><b>${esc(p.id.nom || '–')}</b></td><td>${esc(p.id.prenom || '–')}</td><td>${p.sex === 'F' ? 'Femme' : p.sex === 'H' ? 'Homme' : '–'}</td></tr>`).join('')}</tbody></table>` : ''}
 <button class="p go" data-a="ttab" data-v="ateliers">Voir les ateliers</button></section>${verrou() ? '' : affView()}`;
     const nb = x => mates.filter(p => etat(p, x) === 'fait').length, fini = tests.filter(x => mates.length && nb(x) === mates.length).length;
@@ -723,7 +723,7 @@ ${t.id === 'nav' && !manual ? `${tete(t, '', !t.cons, t.cons)}${figes(t)}<p clas
   prof() {
     if (!db.teacher) return `<section class="gate"><h2>Connexion enseignant</h2><label>Adresse e-mail<input id="mail" type="email" autocomplete="username"></label><label>Mot de passe<input id="pw" type="password" autocomplete="current-password"></label><button class="p" data-a="login">Se connecter</button>${msg()}${db.uid ? `<p>Compte connecté mais pas encore déclaré enseignant. Dans Firestore, créez la collection « teachers » avec un document nommé <b>${esc(db.uid)}</b>.</p>` : ''}</section>`;
     return `${$('#pnav') ? '' : `<nav class="sub" aria-label="Rubriques">${ptabs()}</nav>`}
-${['membres', 'teams'].includes(P.tab) ? `<div class="bar"><label>Groupe<select id="gid">${opt(P.groups.map(g => [g.id, g.name]), P.gid)}</select></label><button data-a="refresh">Actualiser</button>${embedded ? '' : P.tab === 'teams' ? `<button class="p" data-a="qrpdf" data-v="team" ${P.teams.some(t => t.group === P.gid) ? '' : 'disabled'}>PDF des QR codes des Teams</button>` : `<button class="p" data-a="qrpdf" data-v="ind" ${inGroup().length ? '' : 'disabled'}>PDF des QR codes du groupe</button>`}</div>` : ''}${PV[P.tab]()}`;
+${P.tab === 'teams' ? swLib() : ''}${P.tab === 'membres' || (P.tab === 'teams' && !P.cons?.open) ? `<div class="bar"><label>Groupe<select id="gid">${opt(P.groups.map(g => [g.id, g.name]), P.gid)}</select></label><button data-a="refresh">Actualiser</button>${embedded ? '' : P.tab === 'teams' ? `<button class="p" data-a="qrpdf" data-v="team" ${P.teams.some(t => t.group === P.gid) ? '' : 'disabled'}>PDF des QR codes des Teams</button>` : `<button class="p" data-a="qrpdf" data-v="ind" ${inGroup().length ? '' : 'disabled'}>PDF des QR codes du groupe</button>`}</div>` : ''}${PV[P.tab]()}`;
   }
 };
 // Toute la promotion : une ligne par groupe, participants ayant passé chaque test
@@ -798,7 +798,7 @@ const PV = {
     const C = choix(), g = C.ppl, bar = `<nav class="sub ans" aria-label="Année">${annees().map(y => `<button data-a="ran" data-v="${y}" aria-pressed="${y === C.y}">${y}</button>`).join('')}</nav><div class="bar"><label>Groupe<select id="rgr" ${C.L.length ? '' : 'disabled'}>${opt(C.L.length ? [...(C.L.length > 1 ? [['', 'Tous les groupes']] : []), ...C.L.map(x => [x.id, x.name])] : [['', 'Aucun']], C.g?.id || '')}</select></label><label>Genre<select id="rsx">${opt([['', 'Tous'], ['F', 'Femmes'], ['H', 'Hommes']], P.sx || '')}</select></label><button data-a="refresh">Actualiser</button></div>`;
     if (!C.L.length) return `${bar}<section><h2>Résultats</h2><p>Aucun groupe en ${C.y}. Créez-le ou importez-le dans Membres.</p>${msg()}</section>`;
     const all = g.flatMap(p => tests.map(t => last(p, t.id)).filter(Boolean)), tot = g.length * tests.length;
-    return `${bar}${lockView(C)}<section><h2>${C.g ? 'Résultats du groupe' : `Résultats de la promotion ${C.y}`}</h2>${C.g ? '' : `<p>${esc(C.L.map(x => x.name).join(', '))}</p>`}<div class="kp"><div><div class="big">${g.length}</div>participants</div><div><div class="big">${tot ? Math.round(all.length / tot * 100) : 0} %</div>des tests passés</div><div><div class="big">${all.filter(r => !r.ok).length}</div>hors protocole</div></div>
+    return `${bar}${lockView(C)}${viergeView(C)}<section><h2>${C.g ? 'Résultats du groupe' : `Résultats de la promotion ${C.y}`}</h2>${C.g ? '' : `<p>${esc(C.L.map(x => x.name).join(', '))}</p>`}<div class="kp"><div><div class="big">${g.length}</div>participants</div><div><div class="big">${tot ? Math.round(all.length / tot * 100) : 0} %</div>des tests passés</div><div><div class="big">${all.filter(r => !r.ok).length}</div>hors protocole</div></div>
 ${popChoix()}<p class="hx">Couleur : niveau de chaque participant, selon le barème de son genre. Triangle : médiane. À droite, les meilleurs résultats. Seuls comptent les participants ayant donné leur accord, sans les résultats hors protocole.</p>${tests.map(t => strip(t, retenus(g, t.id), g.length <= 20)).join('')}</section><section><h2>Avancement</h2>${C.g ? matrix(g) : matrixG(C.L, g)}</section>${msg()}`;
   },
   membres() {
@@ -814,10 +814,16 @@ ${P.gid ? `<div class="aj"><div class="pan"><h3>Ajouter un participant</h3><div 
 <div class="bar"><label>Nouveau groupe<input id="n-group" data-d="g" placeholder="Groupe 1" value="${esc(draft.g ?? '')}"></label><label>Année<input id="n-an" data-d="ga" inputmode="numeric" maxlength="4" value="${esc(draft.ga ?? annee(Date.now()))}"></label><button data-a="newgroup">Créer le groupe</button></div>${impView()}</section>`;
   },
   teams() {
-    const L = P.teams.filter(t => t.group === P.gid), g = inGroup(), q = P.qr?.kind === 'team' && L.find(t => t.id === P.qr.id);
+    if (P.cons?.open) return libView();
+    const L = P.teams.filter(t => t.group === P.gid), g = inGroup(), nom = p => esc(nomDe(p) || p.ident || 'n° ' + p.num);
+    // Team constituée : ses membres et son QR. Sans membre, ou après « Modifier » (P.te) : tout le groupe à cocher
+    const carte = t => {
+      const M = g.filter(p => t.members.includes(p.code)), ed = !M.length || P.te?.[t.id], n = `${M.length} participant${M.length > 1 ? 's' : ''}`;
+      return ed ? `<div class="pan tmc"><h3>${esc(t.name)}</h3><p>Cochez les membres de la Team${M.length ? ` (${n})` : ''}.</p><div class="chk">${g.map(p => `<label><input type="checkbox" id="tm-${esc(t.id)}-${esc(p.num)}" data-team="${esc(t.id)}" data-code="${esc(p.code)}" ${t.members.includes(p.code) ? 'checked' : ''}>${nom(p)}</label>`).join('')}</div><div class="row"><button class="p" data-a="tfin" data-v="${esc(t.id)}" ${M.length ? '' : 'disabled'}>Valider la Team</button>${sure(['trenew', t.id], 'Nouveau QR', 'Confirmer')}${sure(['trm', t.id], 'Supprimer', 'Confirmer la suppression')}</div></div>`
+        : `<div class="pan tmc ok"><div><h3>${esc(t.name)}</h3><p>${n}</p><ul>${M.map(p => `<li>${nom(p)}</li>`).join('')}</ul><div class="row"><button data-a="tmod" data-v="${esc(t.id)}" aria-label="Modifier ${esc(t.name)}">Modifier</button>${APP === 'demo' ? `<button class="p" data-a="asteam" data-v="${esc(t.key)}">Ouvrir l'appli de cette Team</button>` : ''}</div></div>${card(t.name, gname(), 'team', t.key, 1)}</div>`;
+    };
     return `<section><h2>Teams</h2><p>Le QR d'une Team s'ouvre sur la tablette de l'équipe et permet de saisir les résultats de tous ses membres.</p>${msg()}
-${q ? `<div class="ways">${card(q.name, gname(), 'team', q.key, 1)}<div>${APP === 'demo' ? `<p>Dans cette démonstration, ouvrez directement son espace :</p><button class="p" data-a="asteam" data-v="${esc(q.key)}">Ouvrir l'appli de cette Team</button>` : '<p>Gardez ce QR pour la tablette de la Team.</p>'}<p><button data-a="noqr">Fermer</button></p></div></div>` : ''}
-${L.map(t => `<div class="pan" style="margin-bottom:14px"><h3>${esc(t.name)}</h3><div class="chk">${g.map(p => `<label><input type="checkbox" id="tm-${esc(t.id)}-${esc(p.num)}" data-team="${esc(t.id)}" data-code="${esc(p.code)}" ${t.members.includes(p.code) ? 'checked' : ''}>${esc(nomDe(p) || p.ident || 'n° ' + p.num)}</label>`).join('')}</div><div class="row"><button data-a="tqr" data-v="${esc(t.id)}">QR de la Team</button>${sure(['trenew', t.id], 'Nouveau QR', 'Confirmer')}${sure(['trm', t.id], 'Supprimer', 'Confirmer la suppression')}</div></div>`).join('') || '<p>Aucune Team dans ce groupe.</p>'}
+${L.map(carte).join('') || '<p>Aucune Team dans ce groupe.</p>'}
 <div class="bar" style="margin-top:20px"><label>Nouvelle Team<input id="n-team" data-d="t" value="${esc(draft.t ?? '')}"></label><button class="p" data-a="newteam" ${P.gid ? '' : 'disabled'}>Créer la Team</button></div></section>`;
   },
   tests() {
@@ -857,6 +863,115 @@ async function importCsv(file) {
   await db.set('archives/' + id, d); P.archives.push({ ...d, id }); await publishRef();
   note = `${rows.length} résultats importés.` + (bad ? ` ${bad} ligne(s) illisible(s).` : '') + (unknown.size ? ` Tests inconnus, ignorés : ${[...unknown].slice(0, 5).join(', ')}.` : '');
 }
+
+// ---- Teams constituées par les étudiants ----
+// constitution/{clé secrète du QR} = { open, an, groupes: [{ id, name, m: [{ r, n }] }] } : noms sans code secret, vidé quand l'enseignant referme.
+//   equipes/{id} = { name, g, m, ouv } : les Teams déjà prises ; prises/{r} = { e, at } : un participant, une seule Team ;
+//   codes/{r} = { code } : lisible seulement dans les dix minutes qui suivent la validation de sa Team.
+const CADOUV = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V6.5a4 4 0 0 1 7.6-1.7"/></svg>';
+const TMIN = 2, TMAX = 12, refDe = p => `${p.group}-${p.num}`, pl = (n, m) => `${n} ${m}${n > 1 ? 's' : ''}`;
+// Prof
+const orphelines = () => Object.values(P.eq || {}).filter(e => !P.teams.some(t => t.id === e.id));   // validées sur un iPad qui n'a pas pu terminer
+const consDoc = () => ({ open: !!P.cons.open, an: P.cons.an, groupes: P.cons.open ? P.groups.filter(g => anGr(g) === P.cons.an).map(g => ({ id: g.id, name: g.name, m: P.people.filter(p => p.group === g.id).map(p => ({ r: refDe(p), n: nomOuNum(p) })) })) : [] });
+const eqSig = e => JSON.stringify([e.name, e.g, [...e.m].sort(), !!e.ouv]);
+// Après chaque action de l'enseignant : met à jour ce que voient les iPad, seulement si quelque chose a changé
+async function publieCons() {
+  if (!db.teacher || !P.cons) return; const c = 'constitution/' + P.cons.id, d = consDoc(), sig = JSON.stringify(d), par = Object.fromEntries(P.people.map(p => [p.code, p]));
+  if (P.cons.sig !== sig) { await db.set(c, d); P.cons.sig = sig; }
+  if (P.cons.open) {
+    const ok = new Set(P.people.map(refDe)), ici = new Set(d.groupes.map(g => g.id));
+    for (const p of P.people) if (ici.has(p.group) && P.codes[refDe(p)] !== p.code) { await db.set(`${c}/codes/${refDe(p)}`, { code: p.code }); P.codes[refDe(p)] = p.code; }
+    for (const r of Object.keys(P.codes)) if (!ok.has(r)) { await db.del(`${c}/codes/${r}`); delete P.codes[r]; }
+  }
+  for (const t of P.teams) {
+    const o = P.eq[t.id]; if (!o && !(P.cons.open && d.groupes.some(g => g.id === t.group))) continue;
+    const e = { name: t.name, g: t.group, m: t.members.map(x => par[x]).filter(Boolean).map(refDe), ouv: !!P.te?.[t.id] }; if (o && eqSig(o) === eqSig(e)) continue;
+    P.eq[t.id] = { ...e, id: t.id }; if (t.cons && !!o?.ouv !== e.ouv) await syncTeam(t);
+    for (const r of o?.m || []) if (!e.m.includes(r) && !Object.values(P.eq).some(x => x.id !== t.id && x.m.includes(r))) await db.del(`${c}/prises/${r}`);
+    for (const r of e.m) if (!o?.m.includes(r)) await db.set(`${c}/prises/${r}`, { e: t.id, at: new Date(0) });
+    await db.set(`${c}/equipes/${t.id}`, e);
+  }
+}
+async function oteEq(id) { const o = P.eq?.[id]; if (!o) return; delete P.eq[id]; for (const r of o.m) await db.del(`constitution/${P.cons.id}/prises/${r}`); await db.del(`constitution/${P.cons.id}/equipes/${id}`); }
+async function oteTeam(t) { await db.del('teamAccess/' + t.key); await db.del('teams/' + t.id); await oteEq(t.id); P.teams = P.teams.filter(x => x.id !== t.id); }
+let suiviEq = null;
+async function loadCons() {
+  P.cons = (await db.list('constitution').catch(() => []))[0] || null; P.eq = {}; P.codes = {}; suiviEq?.(); suiviEq = null; if (!P.cons) return;
+  const c = 'constitution/' + P.cons.id, [e, k] = await Promise.all([db.list(c + '/equipes'), db.list(c + '/codes')]);
+  P.eq = Object.fromEntries(e.map(x => [x.id, x])); P.codes = Object.fromEntries(k.map(x => [x.id, x.code])); suivreEq();
+}
+// Les Teams validées sur les iPad arrivent en direct
+function suivreEq() {
+  if (suiviEq || !P.cons) return;
+  const vu = () => JSON.stringify([P.teams.map(t => [t.id, t.name, t.members]), Object.values(P.eq).map(eqSig)]), suite = f => L => { const a = vu(); f(L); if (a !== vu() && view() === 'prof' && ['teams', 'resultats'].includes(P.tab) && !busy) draw(); };
+  const a = db.suivreCol('teams', suite(L => { P.teams = L; })), b = db.suivreCol(`constitution/${P.cons.id}/equipes`, suite(L => { P.eq = Object.fromEntries(L.map(x => [x.id, x])); })); suiviEq = () => { a(); b(); };
+}
+const swLib = () => `<button class="sw lib" role="switch" aria-checked="${!!P.cons?.open}" data-a="libre"><i aria-hidden="true"></i><span><b>Les étudiants constituent leurs Teams</b><small>${P.cons?.open ? "Activé : ils choisissent leur groupe et leurs membres dans l'appli Team" : 'Désactivé : vous constituez les Teams'}</small></span></button>`;
+const libView = () => {
+  const y = P.cons.an, G = P.groups.filter(g => anGr(g) === y), S = G.filter(g => !P.tg || g.id === P.tg), ids = S.map(g => g.id), L = P.teams.filter(t => ids.includes(t.group)), O = orphelines().filter(e => ids.includes(e.g)), pris = new Set([...P.teams.flatMap(t => t.members), ...O.flatMap(e => e.m)]), libre = p => !pris.has(p.code) && !pris.has(refDe(p));
+  if (G.length === 1) P.gid = G[0].id;
+  const ppl = P.people.filter(p => ids.includes(p.group)), seuls = ppl.filter(libre), nom = p => esc(nomDe(p) || p.ident || 'n° ' + p.num), gr = id => P.groups.find(g => g.id === id)?.name || '';
+  const cad = (id, n, ouv) => `<button class="cad${ouv ? ' ouv' : ''}" data-a="${ouv ? 'tfin' : 'tmod'}" data-v="${esc(id)}" aria-label="${ouv ? 'Verrouiller' : 'Déverrouiller'} ${esc(n)}" title="${ouv ? 'Verrouiller' : 'Déverrouiller pour modifier'}">${ouv ? CADOUV : CADENAS}</button>`;
+  const carte = t => {
+    const M = P.people.filter(p => t.members.includes(p.code)), ouv = !!P.te?.[t.id] || !M.length, g = P.people.filter(p => p.group === t.group), D = g.filter(p => !M.includes(p) && L.some(x => x.members.includes(p.code))), coche = (p, d) => `<label><input type="checkbox" id="tm-${esc(t.id)}-${esc(p.num)}" data-team="${esc(t.id)}" data-code="${esc(p.code)}" ${M.includes(p) ? 'checked' : ''}><span>${nom(p)}${d ? `<small> ${esc(d)}</small>` : ''}</span></label>`, tt = `<div class="tlh"><div><h3>${esc(t.name)}</h3><p>${P.tg ? '' : esc(gr(t.group)) + '<br>'}${pl(M.length, 'participant')}</p></div>${M.length ? cad(t.id, t.name, ouv) : ''}</div>`;
+    return `<div class="pan tl${ouv ? ' ouv' : ''}">${tt}${ouv ? `<label class="tnom">Nom de la Team<input id="tn-${esc(t.id)}" data-tnom="${esc(t.id)}" maxlength="30" autocomplete="off" value="${esc(t.name)}"></label><p class="tla">Cochez pour ajouter, décochez pour retirer.</p><div class="chk">${g.filter(p => M.includes(p) || libre(p)).map(p => coche(p)).join('')}</div>${D.length ? `<p class="tla">Déplacer depuis une autre Team</p><div class="chk">${D.map(p => coche(p, L.find(x => x.members.includes(p.code)).name)).join('')}</div>` : ''}<div class="row">${M.length ? `<button class="p" data-a="tfin" data-v="${esc(t.id)}">Verrouiller la Team</button><button data-a="tqr" data-v="${esc(t.id)}">${P.qr?.id === t.id ? 'Masquer son QR' : 'Afficher son QR'}</button>` : ''}${sure(['trm', t.id], 'Supprimer', 'Confirmer la suppression')}</div>${P.qr?.kind === 'team' && P.qr.id === t.id ? card(t.name, gr(t.group), 'team', t.key, 1) : ''}` : `<ul>${M.map(p => `<li>${nom(p)}</li>`).join('')}</ul><div class="row"><button data-a="tmod" data-v="${esc(t.id)}" aria-label="Modifier ${esc(t.name)}">Modifier</button></div>`}</div>`;
+  };
+  return `<div class="bar"><label>Année<select id="tan">${opt(annees().map(a => [String(a), String(a)]), String(y))}</select></label><label>Groupe<select id="tgr">${opt([['', 'Tous les groupes'], ...G.map(g => [g.id, g.name])], P.tg || '')}</select></label><button data-a="refresh">Actualiser</button></div>${msg()}
+<section class="lib2"><div><h2>Teams constituées (${L.length + O.length})</h2>${G.length ? `<p>${ppl.length - seuls.length} participant${ppl.length - seuls.length > 1 ? 's' : ''} sur ${ppl.length} dans une Team.</p>` : `<p>Aucun groupe en ${y}. Créez-le dans Membres.</p>`}
+<div class="tls">${L.sort((a, b) => a.name.localeCompare(b.name, 'fr', { numeric: true })).map(carte).join('')}${O.map(e => `<div class="pan tl"><div class="tlh"><div><h3>${esc(e.name)}</h3><p>${P.tg ? '' : esc(gr(e.g)) + '<br>'}validation en cours sur l'iPad</p></div>${cad(e.id, e.name, false)}</div><ul>${P.people.filter(p => e.m.includes(refDe(p))).map(p => `<li>${nom(p)}</li>`).join('')}</ul></div>`).join('')}</div>
+${seuls.length && seuls.length < ppl.length ? `<h3>Sans Team (${seuls.length})</h3><p class="seuls">${seuls.map(nom).join(', ')}</p>` : ''}
+${G.length ? P.tg || G.length === 1 ? `<div class="bar tnew"><label>Nouvelle Team<input id="n-team" data-d="t" maxlength="30" value="${esc(draft.t ?? '')}"></label><button data-a="newteam">Créer la Team</button></div>` : '<p>Pour créer une Team vous-même, choisissez d\'abord un groupe.</p>' : ''}</div>
+<div class="libq">${card('Appli Team vierge', 'À scanner avec chaque iPad', 'vierge', P.cons.id, 1)}${APP === 'demo' ? `<button class="p" data-a="asvierge">Ouvrir l'appli Team vierge</button>` : ''}</div></section>`;
+};
+const viergeView = C => {
+  if (!P.cons) return ''; const ids = C.G.map(g => g.id), n = P.teams.filter(t => t.cons && ids.includes(t.group)).length + orphelines().filter(e => ids.includes(e.g)).length;
+  return `<section class="lk"><h2>iPad en mode vierge</h2><p>${n ? `${pl(n, 'Team')} constituée${n > 1 ? 's' : ''} par les étudiants. Leurs iPad reviennent au choix du groupe, prêts pour les suivants. Tous les résultats sont conservés.` : "Aucune Team constituée par les étudiants : les iPad sont déjà prêts."}</p>${n ? sure(['vierge', ids.join('.')], 'Remettre les iPad en mode vierge', `Confirmer : libérer ${pl(n, 'Team')}`) : ''}</section>`;
+};
+// Appli Team vierge
+let vi = null, aVider = false, aRelire = false;
+const viG = () => vi.d?.groupes?.find(g => g.id === vi.g), slug = n => simple(n).replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+const viNom = () => { if (vi.nom != null) return vi.nom; const L = vi.eq.filter(e => e.g === vi.g).flatMap(e => [slug(e.name), e.id.slice(vi.g.length + 1)]); for (let i = 0; i < 26; i++) { const n = 'Team ' + String.fromCharCode(65 + i); if (!L.includes(slug(n))) return n; } return ''; };
+const viPris = () => Object.fromEntries(vi.eq.flatMap(e => e.m.map(r => [r, e.name])));
+function suivreVi() {
+  const v = vi, redraw = () => { if (vi === v && !team && view() === 'team' && !busy) draw(); }; let col = null;
+  const ouvre = () => { if (v.d.open && !col) col = db.suivreCol(`constitution/${v.k}/equipes`, L => { v.eq = L; const p = viPris(), a = v.m.filter(r => p[r]); if (a.length && !busy) { v.m = v.m.filter(r => !p[r]); note = `${a.map(r => viG()?.m.find(x => x.r === r)?.n).join(', ')} : déjà dans une autre Team.`; } redraw(); }); else if (!v.d.open && col) { col(); col = null; v.eq = []; } };
+  const doc = db.suivreDoc('constitution/' + v.k, x => { if (!x) return; v.d = x; if (v.g && !viG()) { v.g = ''; v.m = []; } ouvre(); redraw(); });
+  ouvre(); seances.vi = () => { doc(); col?.(); };
+}
+async function loadVierge(k) {
+  seances.vi?.(); seances.vi = null; seances.acces?.(); vi = null; const d = await db.get('constitution/' + k); if (!d) return;
+  vi = { k, d, eq: d.open ? await db.list(`constitution/${k}/equipes`) : [], g: '', m: [], nom: null }; team = null; mates = []; tstats = null; ttab = 'team';
+  if (APP === 'team') { ls.set('cp-vierge', k); ls.set('cp-team', ''); history.replaceState(null, '', '#e=' + k); }
+  suivreVi(); let p = null; try { p = JSON.parse(ls.get('cp-pend') || 'null'); } catch (e) {}
+  if (p?.k === k) try { await finitTeam(p); } catch (e) { if (!/unavailable/.test(e?.code)) { ls.set('cp-pend', ''); note = `La Team « ${p.name} » n'a pas pu être terminée. Demandez à votre enseignant de la déverrouiller.`; } else note = 'Pas de réseau : rouvrez la page une fois connecté.'; }
+}
+// La Team est réservée : lit les codes de ses membres, puis crée son accès
+async function finitTeam(p) {
+  const members = (await Promise.all(p.m.map(r => db.net(`constitution/${p.k}/codes/${r}`)))).map(x => x.code);
+  await db.tx([['teams/' + p.e, { name: p.name, group: p.g, members, key: p.t, cons: p.k }, 1], ['teamAccess/' + p.t, { name: p.name, members, e: p.e, cons: p.k }, 1]]);
+  ls.set('cp-pend', ''); await loadTeam(p.t); ttab = 'team'; if (APP === 'team') keep('t', p.t); note = '';
+}
+const viView = () => {
+  const g = viG(), p = g ? viPris() : {}, E = g ? vi.eq.filter(e => e.g === g.id).sort((a, b) => a.name.localeCompare(b.name, 'fr', { numeric: true })) : [], n = vi.m.length;
+  const nv = `<nav class="sub four nt" aria-label="Rubriques"><button aria-pressed="true">Team</button><button disabled>Ateliers</button><button disabled>Records</button></nav>`;
+  if (!vi.d.open) return `${nv}<section class="narrow"><h2>iPad prêt</h2><p class="tinf">Votre enseignant n'a pas encore ouvert la constitution des Teams. Cette page s'ouvrira toute seule.</p>${msg()}</section>`;
+  return `${nv}<section class="vi"><h2>Constituer votre Team</h2><label class="vg">Votre groupe<select id="vgr">${opt([['', 'Choisir un groupe'], ...vi.d.groupes.map(x => [x.id, x.name])], vi.g)}</select></label>${g ? '' : msg()}
+${g ? `<p class="qui">Touchez les membres de votre Team</p><div class="vm">${g.m.map(x => p[x.r] ? `<button class="pris" disabled><b>${esc(x.n)}</b><small>${CADENAS}${esc(p[x.r])}</small></button>` : `<button data-a="vm" data-v="${esc(x.r)}" aria-pressed="${vi.m.includes(x.r)}"><b>${esc(x.n)}</b><small>${vi.m.includes(x.r) ? COCHE + ' Dans la Team' : 'Libre'}</small></button>`).join('')}</div>
+<div class="vb"><label>Nom de la Team<input id="vnom" maxlength="30" autocomplete="off" value="${esc(viNom())}"></label><button class="p go" data-a="vok" ${n < TMIN ? 'disabled' : ''}>${n < TMIN ? `Choisissez au moins ${TMIN} membres` : `Valider la Team (${n} membres)`}</button></div>${msg()}
+${E.length ? `<h3>Teams déjà constituées</h3><ul class="ve">${E.map(e => `<li>${e.ouv ? CADOUV : CADENAS}<span><b>${esc(e.name)}</b> ${e.m.map(r => esc(g.m.find(x => x.r === r)?.n || '')).filter(Boolean).join(', ')}</span></li>`).join('')}</ul>` : ''}` : ''}</section>`;
+};
+// L'enseignant a modifié la Team ou remis les iPad en mode vierge : appliqué dès que le test en cours est terminé
+function suivreAcces(k) {
+  seances.acces?.(); aVider = aRelire = false; if (team) { seances.vi?.(); seances.vi = null; } seances.acces = team && db.suivreDoc('teamAccess/' + k, x => {
+    if (team?.key !== k) return; const s = y => JSON.stringify([y.name, y.members, !!y.ouv]);
+    if (!x) aVider = !!team.cons; else { aVider = false; aRelire = s(x) !== s(team); } if (aVider || aRelire) applique();
+  });
+}
+function applique() {
+  if (!(aVider || aRelire) || view() !== 'team' || !team || (run && !verrou()) || ess) return; if (busy) { setTimeout(applique, 200); return; }
+  act(async () => { const { cons, key } = team; if (aVider) { aVider = false; await vider(cons); } else { aRelire = false; await loadTeam(key); } });
+}
+async function vider(c) { run = null; keepRun(); lire = null; alerte = null; manual = false; fi = false; clear(); awake(false); seances.team?.(); ls.set('cp-pend', ''); await loadVierge(c); }
 
 // ---- installation (Dock, écran d'accueil) ----
 let prompt0 = null;
@@ -966,7 +1081,7 @@ const A = {
   cur(v) { manual = false; clear(); cur = v; fi = true; if (view() === 'team') { lire = test(v).cons && !verrou() ? { eq: 1 } : null; scrollTo(0, 0); } }, fermer() { manual = false; clear(); fi = false; },
   affi(v) { ls.set('cp-affiche', v); },
   ttab(v) { clear(); fi = false; ttab = v; scrollTo(0, 0); },
-  itab(v) { note = ''; fi = false; itab = v; scrollTo(0, 0); }, tab(v) { clear(); P.tab = v; P.qr = null; P.refus = null; }, ed(v) { note = ''; P.ed = v; }, noqr() { P.qr = null; },
+  itab(v) { note = ''; fi = false; itab = v; scrollTo(0, 0); }, tab(v) { clear(); P.tab = v; P.qr = null; P.te = {}; P.refus = null; }, ed(v) { note = ''; P.ed = v; }, noqr() { P.qr = null; },
   go() {
     note = ''; if (t0) { stop(); return; } t0 = performance.now(); const loss = test(cur).mode === 'loss';
     tick = setInterval(() => { if (loss && secs() >= LIMIT) { stop(); el = LIMIT * 1000; draft[0] = String(draft.loss || 0); note = 'Une minute écoulée : le test est terminé.'; draw(); return; } const c = $('#clk'); if (c) c.textContent = clock(); }, 100);
@@ -983,11 +1098,12 @@ const A = {
   },
   async undo() { await delResult(me, last(me, cur)); note = 'Dernier résultat effacé.'; },
   async open(k) {
-    const c = field('#gate').replace(/^.*[#?&][ct]=/, ''); if (!/^[A-Za-z0-9]{8,40}$/.test(c)) { note = 'Ce code est incomplet.'; return; }
-    await go(k, c); if (k === 'c' ? me : team) { note = ''; keep(k, c); } else note = 'Code inconnu ou renouvelé.';
+    const c = field('#gate').replace(/^.*[#?&][cte]=/, ''); if (!/^[A-Za-z0-9]{8,40}$/.test(c)) { note = 'Ce code est incomplet.'; return; }
+    await go(k, c); if (k === 't' && !team) { await loadVierge(c); if (vi) { note = ''; return; } }
+    if (k === 'c' ? me : team) { note = ''; keep(k, c); } else note = 'Code inconnu ou renouvelé.';
   },
   async login() { note = 'Connexion…'; say(note); try { note = await db.login(field('#mail'), $('#pw').value) ? '' : 'Compte sans droit enseignant.'; } catch (e) { note = /auth\//.test(e.code) ? 'Adresse ou mot de passe incorrect, ou pas de réseau.' : errTxt(e); } if (db.teacher) await loadProf(); },
-  async logout() { suivi?.(); suivi = null; await db.logout(); P.people = []; P.old = []; },
+  async logout() { suivi?.(); suivi = null; await db.logout(); P.people = []; P.old = []; suiviEq?.(); suiviEq = null; P.cons = null; },
   ran(v) { P.an = +v; P.rg = ''; },
   async lock(v) { const g = P.groups.find(x => x.id === v), at = g.lock ? 0 : Date.now(); await db.pose('stats/' + g.pub, { lock: at, name: g.name }); g.lock = at; note = ''; },
   async refresh() { await loadTests(); await loadProf(); note = 'Données à jour.'; },
@@ -1005,7 +1121,36 @@ const A = {
     draft = {}; note = `${L.length} participant${L.length > 1 ? 's ajoutés' : ' ajouté'}, codes et QR créés.`;
   },
   async add() { const n = num(field('#n-add')); if (!Number.isInteger(n) || n < 1 || n > 60) { note = 'Entrez un nombre entre 1 et 60.'; return; } let k = Math.max(0, ...inGroup().map(p => p.num)); for (let i = 0; i < n; i++) await newPerson(++k); note = `${n} participant${n > 1 ? 's' : ''} ajouté${n > 1 ? 's' : ''}.`; },
-  qr(v) { note = ''; P.qr = { kind: 'ind', id: v }; scrollTo(0, 0); }, tqr(v) { note = ''; P.qr = { kind: 'team', id: v }; scrollTo(0, 0); },
+  qr(v) { note = ''; P.qr = { kind: 'ind', id: v }; scrollTo(0, 0); }, async tmod(v) {
+    note = ''; P.te = { ...P.te, [v]: 1 }; const e = P.eq?.[v]; if (!e || P.teams.some(t => t.id === v)) return;   // Team restée « en cours » : reprise par l'enseignant
+    const t = { name: e.name, group: e.g, members: P.people.filter(p => e.m.includes(refDe(p))).map(p => p.code), key: code22(), cons: P.cons.id }; await db.set('teams/' + v, t); P.teams.push({ ...t, id: v }); await syncTeam({ ...t, id: v });
+  },
+  tqr(v) { P.qr = P.qr?.id === v ? null : { kind: 'team', id: v }; },
+  async libre() {
+    const o = P.cons, open = !o?.open, G = P.groups.find(x => x.id === P.gid); note = ''; P.qr = null; P.te = {}; P.tg = '';
+    P.cons = { ...o, id: o?.id || code22(), open, an: open && G ? anGr(G) : o?.an || annee(Date.now()) };
+    try { await db.tx([['constitution/' + P.cons.id, consDoc()]]); } catch (e) { P.cons = o; if (/permission/i.test(e?.code)) { note = "Firebase a refusé : publiez d'abord les nouvelles règles."; return; } throw e; }
+    P.cons.sig = JSON.stringify(consDoc()); suivreEq();
+  },
+  async vierge(v) {
+    if (!confirmed('vierge', v)) return; const ids = v.split('.'), L = P.teams.filter(t => t.cons && ids.includes(t.group)), O = orphelines().filter(e => ids.includes(e.g));
+    for (const t of L) await oteTeam(t); for (const e of O) await oteEq(e.id); note = 'Les iPad sont en mode vierge. Un iPad éteint ou sans réseau le sera à sa prochaine connexion.';
+  },
+  async asvierge() { await loadVierge(P.cons.id); location.hash = 'team'; return true; },
+  vm(v) { note = ''; if (vi.m.includes(v)) vi.m = vi.m.filter(r => r !== v); else if (vi.m.length >= TMAX) note = `Une Team compte ${TMAX} membres au plus.`; else vi.m.push(v); },
+  async vok() {
+    const name = field('#vnom').replace(/\s+/g, ' '), s = slug(name); note = ''; if (!s) { note = 'Donnez un nom à la Team.'; return; } if (vi.m.length < TMIN) return;
+    const c = 'constitution/' + vi.k, p = { k: vi.k, e: `${vi.g}-${s}`, t: code22(), name, g: vi.g, m: [...vi.m] }; if (vi.eq.some(e => e.g === vi.g && (slug(e.name) === s || e.id === p.e))) { note = `« ${name} » existe déjà dans ce groupe : changez le nom.`; return; }
+    say('Validation en cours…'); ls.set('cp-pend', JSON.stringify(p));
+    try { await db.tx([[`${c}/equipes/${p.e}`, { name, g: p.g, m: p.m, ouv: false }, 1], ...p.m.map(r => [`${c}/prises/${r}`, { e: p.e, at: '$now' }, 1])]); }
+    catch (e) {
+      if (!/permission/i.test(e?.code)) { note = 'Pas de réseau : la Team n\'est pas validée. Réessayez une fois connecté.'; ls.set('cp-pend', ''); return; }
+      ls.set('cp-pend', ''); vi.d = await db.net(c) || vi.d; if (!vi.d.open) { note = 'Votre enseignant a fermé la constitution des Teams.'; return; }
+      vi.eq = await db.list(c + '/equipes'); const pr = viPris(), a = p.m.filter(r => pr[r]); vi.m = p.m.filter(r => !pr[r]);
+      note = a.length ? `${a.map(r => viG()?.m.find(x => x.r === r)?.n).join(', ')} : déjà dans une autre Team.` : vi.eq.some(x => x.id === p.e) ? `« ${name} » vient d'être pris : changez le nom.` : 'La Team n\'a pas pu être validée. Réessayez.'; return;
+    }
+    try { await finitTeam(p); scrollTo(0, 0); } catch (e) { note = 'Connexion coupée pendant la validation. Rechargez cette page une fois le réseau revenu.'; }
+  }, tfin(v) { note = ''; delete P.te?.[v]; },
   async renew(v) {   // même personne, nouveau code secret : tout est recopié avant d'effacer l'ancien accès
     if (!confirmed('renew', v)) return; const p = P.people.find(x => x.code === v), c = code22(), { num: n, group, pub, age, sex, consent, ident } = p;
     const q = { num: n, group, pub, age, sex, consent, active: true, ...(ident ? { ident } : {}) }; await db.set('profiles/' + c, q);
@@ -1018,7 +1163,7 @@ const A = {
   async rmimp(v) {   // retire tous les groupes d'un même import
     if (!confirmed('rmimp', v)) return; say('Retrait en cours, gardez cette page ouverte…'); suivi?.(); suivi = null; const G = P.groups.filter(g => g.imp === v), ids = G.map(g => g.id);
     try {
-      for (const t of P.teams.filter(t => ids.includes(t.group))) { await db.del('teamAccess/' + t.key); await db.del('teams/' + t.id); } P.teams = P.teams.filter(t => !ids.includes(t.group));
+      for (const t of P.teams.filter(t => ids.includes(t.group))) { await oteTeam(t); }
       for (const p of [...P.people, ...P.old].filter(p => ids.includes(p.group))) await wipe(p); P.old = P.old.filter(p => !ids.includes(p.group));
       for (const g of G) { await db.del('stats/' + g.pub); await db.del('groups/' + g.id); } P.groups = P.groups.filter(g => g.imp !== v);
       P.gid = P.groups[0]?.id || ''; ls.set('cp-group', P.gid); P.qr = null; await publish(); await publishRef(); await db.flush();
@@ -1026,9 +1171,9 @@ const A = {
     note = `${G.length} groupe${G.length > 1 ? 's' : ''} retiré${G.length > 1 ? 's' : ''}. La base anonyme n'a pas changé.`;
   },
   async rm(v) { if (!confirmed('rm', v)) return; const p = P.people.find(x => x.code === v); await swapTeams(v); await wipe(p); await publish(); P.qr = null; note = `Participant n° ${p.num} et ses résultats supprimés.`; },
-  async newteam() { const n = field('#n-team').slice(0, 30); if (!n) { note = 'Donnez un nom à la Team.'; return; } const t = { name: n, group: P.gid, members: [], key: code22() }, id = code22(); await db.set('teams/' + id, t); await syncTeam(t); P.teams.push({ ...t, id }); draft = {}; note = `Team « ${n} » créée. Cochez ses membres.`; },
-  async trenew(v) { if (!confirmed('trenew', v)) return; const t = P.teams.find(x => x.id === v), old = t.key; t.key = code22(); await syncTeam(t); await db.patch('teams/' + v, { key: t.key }); await db.del('teamAccess/' + old); P.qr = { kind: 'team', id: v }; note = "Nouveau QR créé. L'ancien ne fonctionne plus."; },
-  async trm(v) { if (!confirmed('trm', v)) return; const t = P.teams.find(x => x.id === v); await db.del('teamAccess/' + t.key); await db.del('teams/' + v); P.teams = P.teams.filter(x => x !== t); note = 'Team supprimée. Les résultats sont conservés.'; },
+  async newteam() { const n = field('#n-team').slice(0, 30); if (!n) { note = 'Donnez un nom à la Team.'; return; } const t = { name: n, group: P.gid, members: [], key: code22() }, id = code22(); await db.set('teams/' + id, t); await syncTeam(t); P.teams.push({ ...t, id }); P.te = { ...P.te, [id]: 1 }; draft = {}; note = `Team « ${n} » créée. Cochez ses membres, puis validez.`; },
+  async trenew(v) { if (!confirmed('trenew', v)) return; const t = P.teams.find(x => x.id === v), old = t.key; t.key = code22(); await syncTeam(t); await db.patch('teams/' + v, { key: t.key }); await db.del('teamAccess/' + old); delete P.te?.[v]; note = "Nouveau QR créé. L'ancien ne fonctionne plus."; },
+  async trm(v) { if (!confirmed('trm', v)) return; const t = P.teams.find(x => x.id === v); await oteTeam(t); note = 'Team supprimée. Les résultats sont conservés.'; },
   async init() { for (const [id, t] of Object.entries(TESTS)) await db.set('tests/' + id, t); await loadTests(); },
   async newtest() { const id = code22(), t = T('Nouveau test', 's', 0, false, 1, Math.max(0, ...tests.map(x => x.rank)) + 1); await db.set('tests/' + id, t); tests.push({ ...t, id }); P.ed = id; P.vue = ''; P.edit = true; },
   async rmtest(v) { if (!confirmed('rmtest', v)) return; await db.del('tests/' + v); tests = tests.filter(t => t.id !== v); P.ed = ''; cur = tests[0]?.id || ''; note = 'Test retiré du catalogue. Les résultats déjà saisis ne sont pas effacés.'; },
@@ -1053,10 +1198,10 @@ const A = {
   async as(c) { await loadMe(c); location.hash = 'individuel'; return true; }, async asteam(k) { await loadTeam(k); location.hash = 'team'; return true; },
   async install() { prompt0.prompt(); await prompt0.userChoice; prompt0 = null; }
 };
-const act = async f => { if (busy) return; busy = true; try { if (await f() !== true) draw(); } catch (e) { note = errTxt(e); draw(); } finally { busy = false; } };
+const act = async f => { if (busy) return; busy = true; try { const fini = await f() === true; if (db?.teacher && view() === 'prof') await publieCons(); if (!fini) draw(); } catch (e) { note = errTxt(e); draw(); } finally { busy = false; } };
 document.addEventListener('click', e => { const b = e.target.closest('[data-a]'); if (!b) return; if (draft.sure && !b.classList.contains('x')) delete draft.sure; act(() => A[b.dataset.a](b.dataset.v)); });
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && $('.pl')) { $('.pl').ferme(); return; } if (e.key === 'Escape' && $('.fiche') && !aide && !alerte) { act(() => A.fermer()); return; } if (e.key === 'Enter' && e.target.id === 'ev') { e.target.blur(); return; } if (e.key === 'Enter' && e.target.closest('.gate')) $('.gate button').click(); });
-document.addEventListener('input', e => { const x = e.target, d = x.dataset; if (x.id === 'ev') { const v = num(x.value); ess.v = v !== null && v >= MES[ess.id].bas && v <= MES[ess.id].lim ? +v.toFixed(2) : null; essShow('in'); return; } if (d.try) draft[d.try] = x.value; else if (x.id === 'resp') draft.ok = x.checked; else if (x.id === 'rok') { run.ok = x.checked; keepRun(); } else if (d.d) draft[d.d] = x.value; });
+document.addEventListener('input', e => { const x = e.target, d = x.dataset; if (x.id === 'ev') { const v = num(x.value); ess.v = v !== null && v >= MES[ess.id].bas && v <= MES[ess.id].lim ? +v.toFixed(2) : null; essShow('in'); return; } if (d.try) draft[d.try] = x.value; else if (x.id === 'vnom') vi.nom = x.value; else if (x.id === 'resp') draft.ok = x.checked; else if (x.id === 'rok') { run.ok = x.checked; keepRun(); } else if (d.d) draft[d.d] = x.value; });
 document.addEventListener('change', e => {
   if (e.target.id === 'impfile') { const f = e.target.files[0]; if (f) act(() => lireGroupes(f)); return; }
   if (e.target.id === 'sonfile') { const f = e.target.files[0]; if (f) act(async () => { if (f.size !== MP3.size) { note = "Ce fichier n'est pas la bande-son sur laquelle la jauge est calée."; return; } mp3 = f; note = 'Bande-son prête.'; await idb(o => o.put(f, 'nav')).catch(() => { note = 'Bande-son prête pour cette fois : cet appareil ne peut pas la garder.'; }); }); return; }
@@ -1077,13 +1222,17 @@ document.addEventListener('change', e => {
   else if (x.id === 'csvfile') { if (x.files[0]) later(() => importCsv(x.files[0])); }
   else if (x.id === 'rsx') later(() => { P.sx = x.value; });
   else if (x.id === 'rgr') later(() => { P.rg = x.value; if (P.rg) { P.gid = P.rg; P.qr = null; ls.set('cp-group', P.gid); } });
+  else if (x.id === 'tan') later(() => { P.cons.an = +x.value; P.tg = ''; P.te = {}; P.qr = null; });
+  else if (x.id === 'tgr') later(() => { P.tg = x.value; P.qr = null; if (P.tg) { P.gid = P.tg; ls.set('cp-group', P.gid); } });
+  else if (x.id === 'vgr') later(() => { note = ''; vi.g = x.value; vi.m = []; vi.nom = null; });
   else if (x.id === 'gid') later(() => { P.gid = x.value; P.qr = null; ls.set('cp-group', P.gid); });
-  else if (d.team) later(async () => { const t = P.teams.find(y => y.id === d.team); t.members = x.checked ? [...t.members, d.code] : t.members.filter(c => c !== d.code); await db.patch('teams/' + t.id, { members: t.members }); await syncTeam(t); });
+  else if (d.team) later(async () => { const t = P.teams.find(y => y.id === d.team); if (!t) return; if (x.checked && P.cons?.open) for (const o of P.teams.filter(y => y !== t && y.members.includes(d.code))) { o.members = o.members.filter(c => c !== d.code); await db.patch('teams/' + o.id, { members: o.members }); await syncTeam(o); note = `${nomOuNum(P.people.find(p => p.code === d.code))} passe de « ${o.name} » à « ${t.name} ».`; } else note = ''; P.te = { ...P.te, [t.id]: 1 }; t.members = x.checked ? [...t.members, d.code] : t.members.filter(c => c !== d.code); await db.patch('teams/' + t.id, { members: t.members }); await syncTeam(t); });
   else if (d.p) { const p = mates[d.p], t = test(cur), raw = labels(t).map((_, j) => $(`#p-${d.p}-${j}`).value); later(async () => {
     const r = recent(p, t.id), c = compute(t, raw), key = 'r' + p.code; delete draft[key];
     if (c.empty) { if (r) await delResult(p, r); note = `${nomOuNum(p)} : résultat effacé.`; }
     else if (c.err) { draft[key] = raw; note = `${nomOuNum(p)} : ${c.err[0].toLowerCase()}${c.err.slice(1)}`; }
     else { await addResult(p, t, c.v, r ? r.ok : true, 'team', c.tries, r); if (r) await delResult(p, r); note = `${nomOuNum(p)} : ${fmt(c.v, t)} ${unit(t, c.v)}, enregistré.`; } }); }
+  else if (d.tnom) later(async () => { const t = P.teams.find(y => y.id === d.tnom), n = x.value.replace(/\s+/g, ' ').trim().slice(0, 30); if (!t || !n || n === t.name) return; if (P.teams.some(y => y !== t && y.group === t.group && slug(y.name) === slug(n))) { note = `« ${n} » existe déjà dans ce groupe.`; return; } t.name = n; await db.patch('teams/' + t.id, { name: n }); await syncTeam(t); note = ''; });
   else if (d.k) later(async () => { const p = mates[d.k], t = test(cur), r = last(p, t.id); await addResult(p, t, r.v, x.checked, 'team', r.tries, r); await delResult(p, r); });
 });
 
@@ -1098,17 +1247,25 @@ function draw() {
   document.body.classList.toggle('fige', fi && view() === 'individuel' && itab === 'tests'); document.body.classList.toggle('running', !!((run && !verrou()) || son || ess || lire)); $('#app').innerHTML = (son ? sonView() : run && !verrou() ? liveView() : ess ? essView() : lire ? lireView() : accueil() + V[view()]()) + (aide && view() !== 'prof' ? help(run && !verrou() ? test('nav') : test(cur)) : '') + (alerte ? alerteView() : ''); profAlerte();
   document.querySelectorAll('header nav a').forEach(a => a.hash.slice(1) === view() ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'));
   if (f) document.getElementById(f)?.focus({ preventScroll: true });
+  if (aVider || aRelire) setTimeout(applique);
 }
 const K = { c: 'cp-code', t: 'cp-team' };
 // Le code reste dans l'adresse : sur Safari, l'appli ajoutée au Dock ou à l'écran d'accueil rouvre cette adresse.
-function keep(k, c) { ls.set(K[k], c); history.replaceState(null, '', `#${k}=${c}`); }
+function keep(k, c) { ls.set(K[k], c); history.replaceState(null, '', k === 't' && team?.cons ? `#e=${team.cons}&t=${c}` : `#${k}=${c}`); }
 async function openFromLink() {
+  // iPad ouvert avec le QR vierge : reprend la Team constituée dessus tant que l'enseignant ne l'a pas libérée, sinon choix du groupe
+  const e = APP === 'team' && (location.hash.match(/^#e=([A-Za-z0-9]{8,40})/) || [])[1];
+  if (e) {
+    for (const k of new Set([ls.get('cp-team'), (location.hash.match(/&t=([A-Za-z0-9]{8,40})$/) || [])[1]])) if (k) { await loadTeam(k); if (team?.cons === e) { keep('t', k); return; } team = null; mates = []; tstats = null; }
+    await loadVierge(e); if (!vi) note = 'Ce QR code ne fonctionne plus. Demandez-en un nouveau.'; return;
+  }
   const k = APP === 'team' ? 't' : 'c', c = (location.hash.match(/^#[ct]=([A-Za-z0-9]{8,40})$/) || [])[1] || ls.get(K[k]) || (db.demo ? (k === 't' ? DEMO.team : DEMO.me) : '');
   if (!c || (!db.demo && c.startsWith('Demo'))) return;   // code gardé d'une démonstration ouverte ici auparavant
-  await go(k, c); if (k === 'c' ? me : team) keep(k, c); else note = 'Ce QR code ne fonctionne plus. Demandez-en un nouveau.';
+  await go(k, c); if (k === 't' && !team && ls.get('cp-vierge')) { await loadVierge(ls.get('cp-vierge')); if (vi) return; }
+  if (k === 'c' ? me : team) keep(k, c); else note = 'Ce QR code ne fonctionne plus. Demandez-en un nouveau.';
 }
 addEventListener('hashchange', () => act(async () => { clear(); fi = false; if (APP === 'demo') await demoLoad(); else if (APP !== 'prof') await openFromLink(); }));
-async function demoLoad() { if (view() === 'prof') await loadProf(); else { if (me) await loadMe(me.code); if (!me) await loadMe(DEMO.me); if (team) { mates = (await Promise.all(team.members.map(loadPerson))).filter(Boolean); tstats = mates[0] ? await db.get('stats/' + mates[0].pub) : null; } else await loadTeam(DEMO.team); } }
+async function demoLoad() { if (view() === 'prof') await loadProf(); else { if (me) await loadMe(me.code); if (!me) await loadMe(DEMO.me); if (vi && !team) await loadVierge(vi.k); else if (team?.cons) { const { key, cons } = team; await loadTeam(key); if (!team) await vider(cons); } else if (team) { mates = (await Promise.all(team.members.map(loadPerson))).filter(Boolean); tstats = mates[0] ? await db.get('stats/' + mates[0].pub) : null; } else await loadTeam(DEMO.team); } }
 async function start(saved) {
   try {
     const cfg = APP === 'demo' ? null : window.CP_CONFIG?.FIREBASE;
