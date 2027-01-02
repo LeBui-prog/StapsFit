@@ -402,3 +402,15 @@ nav.four.nt{grid-template-columns:repeat(3,minmax(0,1fr));max-width:560px}.tinf{
 /* Batteries de tests (mise à jour 88) */
 .batt{margin:26px 0 2px}.lte .ona{margin:0 auto 12px;width:max-content;max-width:100%}
 @media(min-width:1181px) and (max-width:1500px){.lt-t:has(button:nth-child(9)){gap:4px}.lt-t:has(button:nth-child(9)) button{flex-direction:column;gap:2px;padding:5px 2px;font-size:13.5px}.lt-t:has(button:nth-child(9)) .pic{width:24px;height:24px}}
+/* Batteries ONAPS adolescents, 6ème et 2nde (mise à jour 89) */
+.lte .bat{flex-wrap:wrap;justify-content:center;row-gap:4px}.prb{margin:0 auto 12px;max-width:1100px;text-align:center;font-size:15px}
+.ados{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,440px),1fr));gap:.9em 1.6em}.fs.fado{border-spacing:3px;margin:0}.fado caption{text-align:left;font-weight:700;padding:0 0 .25em}.fs.fado th,.fs.fado td{padding:.16em .1em;white-space:nowrap}.fs.fado tbody td{border-radius:5px}.fs.fado thead th{white-space:normal;vertical-align:top}.fs.fado thead small{display:block;font-size:.66em;line-height:1.15}.fa-s .fado,.slec .fado,.splein .fado{font-size:.86em}.fs.f3 td{font-weight:600}
+@media (max-width:600px){.slec .fs.fado,.splein .fs.fado{font-size:12.5px}.fs.fado thead small{font-size:9px;overflow-wrap:anywhere}.fa .fs.f3,.splein .fs.f3{font-size:12.5px}.fs.f3 thead th{font-size:12px}}
+.ag-h{display:flex;flex-wrap:wrap;align-items:center;gap:.3em 1.2em;margin:0 0 .4em}.fa .ag-h h4,.splein .ag-h h4{margin:0}.ag-h label{display:flex;align-items:center;gap:.5em;margin:0;font-size:15px;font-weight:600}.ag-h select{width:auto;padding:6px 10px;font-size:16px}.ag-t{display:none}.fas .ag-t{display:inline}.fas .ag-h label{display:none}
+.fa .fs.f5 thead th,.splein .fs.f5 thead th{vertical-align:top}.fa .fs.f5 thead small,.splein .fs.f5 thead small{display:block;font-size:.6em;line-height:1.2}
+@media (max-width:600px){.fa .fs.f5 thead small,.splein .fs.f5 thead small{font-size:9px;overflow-wrap:anywhere}}
+/* Batterie CNOSF */
+.fa .fs.ftx td,.splein .fs.ftx td{font-size:.78em;line-height:1.2;font-weight:600;padding:.5em .4em}.ag-h>small{color:var(--mut)}
+/* Flexion du tronc : choix du repère */
+.fltt{margin:0}.flr{--peau:light-dark(#c9c9cf,#9a9aa1);--short:light-dark(#2b2b2e,#4a4a50);--haut:var(--red);--trait:light-dark(#1a1a1a,#0c0c0c);display:grid;gap:10px}.flr button{display:grid;grid-template-columns:64px 1fr auto;align-items:center;gap:14px;text-align:left;min-height:76px;padding:6px 16px 6px 10px;font-size:18px}.flr svg{width:64px;height:72px}.flr b{font-size:26px}
+@media (min-width:700px){.flr{grid-template-columns:repeat(5,1fr)}.flr button{grid-template-columns:1fr;justify-items:center;text-align:center;align-content:space-between;padding:12px 8px;font-size:16px}.flr svg{width:100%;height:130px}}

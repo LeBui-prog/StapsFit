@@ -38,7 +38,11 @@ L'enseignant peut saisir les noms et prénoms dans Membres. Ils sont rangés à 
 
 Le bilan propose deux populations. « Population générale » : Ortega et al. (2023), FitBack, 18 ans, reprise par l'ONAPS (navette, saut, handgrip) ; Tomkinson et al. (2018), Eurofit, 17 ans (souplesse, reprise par l'ONAPS, et flamant) ; Davis et al. (2000) (sprint 30 m). Sources retrouvées par correspondance des valeurs. « Population STAPS » : Grille d'interprétation des résultats Staps de Reims, barème provisoire calculé sur la base L3 2025 en cinq parts à peu près égales (fichier `reference.js`), modifiable dans Prof > Tests.
 
-Assis-debout et marche de 6 minutes (batterie « ONAPS adulte ») : une seule grille, fournie par l'enseignant, dont la source n'est pas retrouvée. Base déjà en service : Prof > Tests > « Ajouter l'assis-debout et la marche de 6 minutes ».
+Assis-debout et marche de 6 minutes (batterie « ONAPS adulte ») : une seule grille, fournie par l'enseignant, dont la source n'est pas retrouvée. Batteries « ONAPS adolescents » (navette, saut, handgrip, sit and reach ; fiches outils ONAPS 2023, par âge), « Aptitudes physiques 6ème » (navette, saut, sprint 30 m) et « Aptitudes physiques 2nde » (navette, saut, sprint 50 m ; Éduscol 2026) : Prof > Tests affiche la grille de la batterie choisie, ou toutes les grilles du test sans batterie choisie. Ces trois grilles sont dans `reference.js`.
+
+Batterie « CNOSF adultes » (équilibre sur une jambe, flexion du tronc debout, handgrip assis, assis-debout, marche de 6 minutes) : test d'évaluation de la condition physique, commission médicale du CNOSF, 2012, par tranche d'âge (`CP_CNOSF` dans `reference.js`). Assis-debout et marche : une seule valeur par indice dans le document, un niveau est atteint à partir de sa valeur. Base déjà en service : Prof > Tests > CNOSF adultes > « Ajouter l'équilibre sur une jambe, la flexion du tronc et le handgrip assis ».
+
+Base déjà en service : Prof > Tests > « Ajouter l'assis-debout et la marche de 6 minutes ».
 
 La fiche des seuils (Prof > Tests > « Seuils des niveaux ») s'affiche et s'imprime en A4, avec la source sous chaque tableau. Si un seuil est modifié, elle indique « Seuils saisis par l'enseignant » à la place de la source.
 

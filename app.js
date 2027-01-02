@@ -12,7 +12,7 @@ const T = (n, u, dec, low, tr, rank) => ({ n, u, dec, low, tr, rank, mat: '', pl
 const TESTS = {
   nav: T('Test navette', 'paliers', 0, false, 1, 1), saut: T('Saut en longueur', 'cm', 0, false, 2, 2), grip: T('Handgrip', 'kg', 1, false, 2, 3),
   smbt: T('Lancer de médecine-ball assis (SMBT)', 'm', 1, false, 2, 4), v30: T('Sprint 30 mètres', 's', 2, true, 2, 5), terrain: T('Sprint 3/4 de terrain', 's', 2, true, 2, 6),
-  sit: T('Sit and reach', 'cm', 1, false, 2, 7), fla: T('Équilibre flamant sur poutre', 'pertes', 0, true, 1, 8), ass: T('Assis-debout', 'levers', 0, false, 1, 9), tm6: T('Marche de 6 minutes', 'm', 0, false, 1, 10)
+  sit: T('Sit and reach', 'cm', 1, false, 2, 7), fla: T('Équilibre flamant sur poutre', 'pertes', 0, true, 1, 8), ass: T('Assis-debout', 'levers', 0, false, 1, 9), tm6: T('Marche de 6 minutes', 'm', 0, false, 1, 10), v50: T('Sprint 50 mètres', 's', 2, true, 1, 11), eq1: T('Équilibre sur une jambe', 's', 0, false, 2, 12), flx: T('Flexion du tronc debout', 'sur 5', 0, false, 1, 13), gra: T('Handgrip assis', 'kg', 1, false, 4, 14)
 };
 // Les six qualités du bilan individuel, dans l'ordre du modèle, et le test qui les mesure
 const DOMS = ['Endurance', 'Force Inf', 'Force Sup', 'Vitesse', 'Souplesse', 'Équilibre'];
@@ -33,7 +33,7 @@ function seed() {
   [3, 7, 1, 5, 8, 2, 6, 4].forEach((k, i) => {
     const c = 'DemoParticipant' + (i + 1); codes.push(c);
     m['profiles/' + c] = { num: i + 1, group: 'g1', pub: 'demoStats', age: AGES[1], sex: i % 2 ? 'F' : 'H', consent: i !== 5, active: true };
-    Object.keys(TESTS).forEach((t, j) => { if (i ? i > 5 && j > 4 : !(t in mine)) return;
+    Object.keys(TESTS).filter(t => !['v50', 'eq1', 'flx', 'gra'].includes(t)).forEach((t, j) => { if (i ? i > 5 && j > 4 : !(t in mine)) return;
       const v = i ? t === 'tm6' ? 480 + (k * 37) % 190 : t === 'ass' ? 18 + (k * 5) % 14 : +R[t][i % 2 ? 'F' : 'H'].q[(k * (j + 2)) % 19].toFixed(TESTS[t].dec) : mine[t], at = Date.now() - 36e5;
       m[`profiles/${c}/results/${t}-1`] = { test: t, v, ok: !(i === 2 && j === 1), at, by: 'team', ...(AVOIR.includes(`profiles/${c}/results/${t}-1`) ? {} : { val: 1 }) }; });
   });
@@ -54,7 +54,7 @@ function seedNoms(m) {
   m['groups/g2'] = { name: 'Groupe 2', pub: 'demoStats2', at: 2, an: an - 1 };
   B.forEach((n, i) => {
     const c = 'DemoAncien' + (i + 1), s = i % 2 ? 'F' : 'H'; m['profiles/' + c] = { num: i + 1, group: 'g2', pub: 'demoStats2', age: AGES[1], sex: s, consent: true, active: true, ident: `G2${s === 'F' ? 'F' : 'G'}${an - 1}E${(i >> 1) + 1}` }; if (n) m['names/' + c] = { prenom: n.split(' ')[0], nom: n.split(' ')[1], aff: i !== 3 };
-    Object.keys(TESTS).forEach((t, j) => { m[`profiles/${c}/results/${t}-1`] = { test: t, v: t === 'tm6' ? 470 + (i * 41) % 190 : t === 'ass' ? 17 + (i * 5) % 14 : +R[t][s].q[(i * 5 + j * 7 + 3) % 19].toFixed(TESTS[t].dec), ok: true, at: Date.UTC(an - 1, 9, 14 + i, 9), by: 'team', val: 1 }; });
+    Object.keys(TESTS).filter(t => !['v50', 'eq1', 'flx', 'gra'].includes(t)).forEach((t, j) => { m[`profiles/${c}/results/${t}-1`] = { test: t, v: t === 'tm6' ? 470 + (i * 41) % 190 : t === 'ass' ? 17 + (i * 5) % 14 : +R[t][s].q[(i * 5 + j * 7 + 3) % 19].toFixed(TESTS[t].dec), ok: true, at: Date.UTC(an - 1, 9, 14 + i, 9), by: 'team', val: 1 }; });
   });
 }
 
@@ -93,10 +93,12 @@ const opt = (a, v) => a.map(x => { const [k, l] = Array.isArray(x) ? x : [x, x |
 // ---- chargement ----
 // Ordre des tests : d'abord ceux qui ont un barème (population générale), puis leur rang
 const sansBar = t => +!Object.values(t.lv || {}).some(L => L.some(h => h.s != null));
-// Batterie « ONAPS adulte » : ces deux tests seulement (décision du 02/01/2027), tout le reste est dans STAPS Fit. Une seule grille, quelle que soit la population choisie.
-const ONA = ['ass', 'tm6'], ona = t => ONA.includes(t.id), popDe = t => ona(t) ? 'lv' : pop;
+// Tests de chaque batterie ; STAPS Fit : tous les tests sauf ceux de ONA, propres à une autre batterie. Un test peut être dans plusieurs batteries, avec une grille par batterie.
+const LOTS = { onaps: ['ass', 'tm6'], ado: ['nav', 'saut', 'grip', 'sit'], s6: ['nav', 'saut', 'v30'], s2: ['nav', 'saut', 'v50'], cnosf: ['eq1', 'flx', 'gra', 'ass', 'tm6'] };
+// Assis-debout et marche : Une seule grille, quelle que soit la population choisie.
+const ONA = ['ass', 'tm6', 'v50', 'eq1', 'flx', 'gra'], ona = t => ONA.includes(t.id), popDe = t => ona(t) ? 'lv' : pop;
 const utiles = vu => tests.filter(t => !ona(t) || vu(t));   // Décomptes : un test ONAPS ne compte que s'il a été passé
-const parBat = f => [[tests.filter(t => !ona(t)), ''], [tests.filter(ona), 'ONAPS adulte']].filter(x => x[0].length).map(([L, n]) => f(L, n)).join('');
+const parBat = f => [[tests.filter(t => !ona(t)), ''], ...['onaps', 's2', 'cnosf'].map(k => [tests.filter(t => ona(t) && LOTS[k].includes(t.id) && !(k === 'cnosf' && LOTS.onaps.includes(t.id))), BATS[k]])].filter(x => x[0].length).map(([L, n]) => f(L, n)).join('');
 const loadTests = async () => { tests = (await db.list('tests')).sort((a, b) => ona(a) - ona(b) || sansBar(a) - sansBar(b) || a.rank - b.rank); for (const t of tests) { t.lvs ??= window.CP_LEVELS_STAPS?.[t.id]; if (t.id === 'sit' && t.lv?.H?.[2]?.s === 9.2) t.lv.H[2].s = 9.8; if (t.id === 'terrain' && !net(t.cons)) { t.cons = TESTS.terrain.cons; t.src ||= TESTS.terrain.src; } if (t.id === 'smbt' && !net(t.place)) t.place = TESTS[t.id].place; for (const k of ['cons', 'stop', 'place']) if (t.id === 'nav' && t[k] === window.CP_ANCIEN?.[k]) t[k] = TESTS.nav[k]; } if (!tests.some(t => t.id === cur)) cur = tests[0]?.id || ''; };
 const loadPerson = async c => { const p = await db.get('profiles/' + c); if (!p || !p.active) return null; p.code = c; [p.res, p.id, p.ev] = await Promise.all([db.list(`profiles/${c}/results`), db.get('names/' + c).catch(() => null), db.list(`profiles/${c}/eval`).then(L => Object.fromEntries(L.map(x => [x.id, x]))).catch(() => ({}))]); return p; };
 async function loadMe(c) { me = await loadPerson(c); stats = me ? await db.get('stats/' + me.pub).catch(() => null) : null; if (me && !me.sex) itab = 'profil'; suivreSeance('individuel', me?.pub); }
@@ -327,7 +329,9 @@ function compute(t, raw) {
   const v = raw.map(x => (x ?? '').trim() ? num(x) : undefined), f = v.filter(x => x !== undefined);
   if (!f.length) return { empty: true, err: 'Entrez au moins un essai, en chiffres.' };
   if (f.includes(null)) return { err: 'Entrez les essais en chiffres.' };
-  if ((t.id === 'nav' || t.id === 'ass' || t.id === 'tm6' || t.mode === 'loss') && f.some(x => x < 0 || !Number.isInteger(x))) return { err: 'Entrez un nombre entier.' };
+  if ((t.id === 'nav' || ['ass', 'tm6', 'eq1', 'flx'].includes(t.id) || t.mode === 'loss') && f.some(x => x < 0 || !Number.isInteger(x))) return { err: 'Entrez un nombre entier.' };
+  if (t.id === 'flx' && f.some(x => x < 1 || x > 5)) return { err: 'Entrez un nombre de 1 à 5.' };
+  if (t.id === 'eq1' && f.some(x => x > 60)) return { err: 'Le test dure 60 secondes au maximum.' };
   if (t.mode === 'hands') { const d = [v[0], v[2]].filter(x => x !== undefined), n = [v[1], v[3]].filter(x => x !== undefined); if (!d.length || !n.length) return { err: 'Il faut au moins un essai de chaque main.' }; return { v: +((Math.max(...d) + Math.max(...n)) / 2).toFixed(2), tries: v.map(x => x ?? null) }; }
   return { v: t.low ? Math.min(...f) : Math.max(...f), tries: v.map(x => x ?? null) };
 }
@@ -407,10 +411,14 @@ const MES = {   // min et max : échelle affichée ; bas et lim : mesures accept
   grip: { min: 0, max: 80, bas: .1, lim: 100, base: 30, pas: .1, rep: [20, 40, 60], ech: kilo, larg: 3.7, vue: 'mains', qui: 'Qui serre ?', ok: "Valider l'essai", nul: 'Essai nul', vide: 'Résultat incomplet', noms: ['Dom. 1', 'Non dom. 1', 'Dom. 2', 'Non dom. 2'], tenir: ['Serrez !', 'Relâchez'] },
   smbt: { min: 0, max: 12, bas: .1, lim: 25, base: 6, pas: .1, rep: [2, 4, 6, 8, 10], ech: metre, larg: 3.7, vue: 'arc', qui: 'Qui lance ?', ok: 'Valider le lancer', nul: 'Lancer nul', vide: 'Aucun lancer valable', avant: "D'abord une tentative, pour placer le juge mesure." },
   v30: { min: 3.5, max: 6, bas: 2, lim: 30, base: 5, pas: .01, rep: [5.5, 5, 4.5, 4], ech: seconde, larg: 4, vue: 'course', fixe: true, chrono: true, dist: 30, qui: 'Qui court ?', ok: 'Valider le temps', nul: 'Course nulle', vide: 'Aucune course valable', avant: 'Démarrez au passage de la 1re porte, ou entrez le temps.' },
+  v50: { min: 6, max: 14, bas: 4, lim: 60, base: 9, pas: .01, rep: [12, 10, 8], ech: seconde, larg: 4, vue: 'course', fixe: true, chrono: true, dist: 50, qui: 'Qui court ?', ok: 'Valider le temps', nul: 'Course nulle', vide: 'Aucune course valable', avant: 'Lancez le chrono, ou entrez le temps.' },
   terrain: { min: 3, max: 5, bas: 1, lim: 60, base: 4, pas: .01, rep: [4.5, 4, 3.5], ech: seconde, larg: 4, vue: 'course', fixe: true, chrono: true, qui: 'Qui court ?', ok: 'Valider le temps', nul: 'Course nulle', vide: 'Aucune course valable', avant: 'Lancez le chrono, ou entrez le temps.' },
   sit: { min: -30, max: 40, bas: -60, lim: 60, base: 0, pas: .5, rep: [-20, 0, 20], ech: centi, larg: 4.2, vue: 'boite', signe: true, qui: "Qui s'étire ?", ok: "Valider l'essai", nul: 'Essai nul', vide: 'Aucun essai valable', tenir: ['Tenez !', 'Relâchez'] },
   fla: { min: 0, max: 20, rep: [15, 10, 5], ech: String, vue: 'equi', fixe: true, qui: 'Qui passe ?', vide: '' },
   tm6: { min: 0, max: 900, rep: [200, 400, 600, 800], ech: metre, vue: 'marche', fixe: true, duree: 360, qui: 'Qui marche ?', vide: '' },
+  eq1: { min: 0, max: 60, rep: [15, 30, 45, 60], ech: x => `${x} s`, vue: 'tient', fixe: true, duree: 60, libre: 1, qui: 'Qui passe ?', vide: 'Aucun essai' },   // libre : essais qui suffisent, le second est facultatif
+  flx: { min: 0, max: 5, rep: [], ech: String, vue: 'repere', fixe: true, qui: 'Qui passe ?', vide: '' },
+  gra: { min: 0, max: 80, bas: .5, lim: 100, base: 30, pas: .5, rep: [20, 40, 60], ech: kilo, larg: 3.7, vue: 'mains', qui: 'Qui serre ?', ok: "Valider l'essai", nul: 'Essai nul', vide: 'Résultat incomplet', noms: ['Dom. 1', 'Non dom. 1', 'Dom. 2', 'Non dom. 2'] },
   ass: { min: 0, max: 50, rep: [10, 20, 30, 40], ech: String, vue: 'leve', fixe: true, duree: 30, qui: 'Qui passe ?', vide: '' }
 };
 let ess = null;   // { id, who, t : essais, v : mesure en cours, rid : résultat déjà enregistré pour ce passage, t0 : chrono lancé, el et n : flamant }
@@ -496,9 +504,12 @@ function essView() {
   if (C.vue === 'equi' && i >= 0) return equiView(t, s);
   if (C.vue === 'leve' && i >= 0) return leveView(t, s);
   if (C.vue === 'marche' && i >= 0) return marcheView(t, s);
+  if (C.vue === 'repere' && i >= 0) return repView(t, p);
+  const fini = C.vue === 'tient' && b >= eqFin();   // 60 secondes atteintes : pas d'autre essai
   const top = essTop() + (un ? '' : `<div class="es">${ess.t.map((x, j) => `<div class="${j === i ? 'now' : ''} ${typeof x === 'number' && x === M2[j % 2] ? 'top' : ''}"><small>${C.noms?.[j] || `Essai ${j + 1}`}</small><b>${j === i ? '…' : x === null ? '–' : x === 'N' ? 'Nul' : virg(x)}</b></div>`).join('')}</div>`);
-  if (i < 0) return `<div class="live fin">${top}<div class="mr"><div class="big">${b !== null ? `${fmt(b, t).replace('-', '−')} <small>${esc(unit(t, b))}</small>` : C.vide}</div>${b !== null ? `<p>${H ? 'Moyenne des deux mains' : un ? 'Résultat' : 'Meilleur essai'}${s ? `, niveau ${niveau(t, s, b)} sur 5` : ''}</p>` : ''}${b !== null && rec !== null && aff() !== 'rien' ? `<p class="rec">${mieux(t, b, rec) ? `Record personnel battu de ${mes(Math.abs(+(b - rec).toFixed(2)), t)} !` : `Record personnel : ${mes(rec, t)}`}</p>` : ''}</div><div id="pi" class="pi fixe">${dessin(null)}</div>
-<button class="p go" data-a="equit">${view() === 'team' ? 'Participant suivant' : 'Terminer'}</button>${C.vue === 'marche' ? `<div class="q"><button data-a="eqfix" data-v="-1">− 1 m</button><button data-a="eqfix" data-v="1">+ 1 m</button><button data-a="eredo">Refaire</button></div>` : C.vue === 'leve' ? `<p class="rec">À la trentième seconde, plus d'un demi-lever compte pour un lever.</p><div class="q"><button data-a="eqfix" data-v="-1" ${b ? '' : 'disabled'}>− 1 lever</button><button data-a="eqfix" data-v="1">+ 1 lever</button><button data-a="eredo">Refaire</button></div>` : C.vue === 'equi' ? `<div class="q"><button data-a="eqfix" data-v="-1" ${b ? '' : 'disabled'}>− 1 perte</button><button data-a="eqfix" data-v="1">+ 1 perte</button><button data-a="eredo">Refaire</button></div>` : '<div class="q duo2"><button data-a="eundo">Corriger le dernier essai</button><button data-a="eredo">Refaire le test</button></div>'}${msg()}</div>`;
+  if (C.vue === 'tient' && i >= 0 && !fini) return tientView(t, top, i, b);
+  if (i < 0 || fini) return `<div class="live fin">${top}<div class="mr"><div class="big">${b !== null ? `${fmt(b, t).replace('-', '−')} <small>${esc(unit(t, b))}</small>` : C.vide}</div>${b !== null ? `<p>${H ? 'Moyenne des deux mains' : un ? 'Résultat' : 'Meilleur essai'}${s ? `, niveau ${niveau(t, s, b)} sur 5` : ''}</p>${C.vue === 'repere' ? `<p>${window.CP_CNOSF.flx[p.sex]?.[0][b - 1] || ''}</p>` : fini ? '<p>Durée maximale atteinte</p>' : ''}` : ''}${b !== null && rec !== null && aff() !== 'rien' ? `<p class="rec">${mieux(t, b, rec) ? `Record personnel battu de ${mes(Math.abs(+(b - rec).toFixed(2)), t)} !` : `Record personnel : ${mes(rec, t)}`}</p>` : ''}</div>${C.vue === 'tient' || C.vue === 'repere' ? '' : `<div id="pi" class="pi fixe">${dessin(null)}</div>`}
+<button class="p go" data-a="equit">${view() === 'team' ? 'Participant suivant' : 'Terminer'}</button>${C.vue === 'marche' ? `<div class="q"><button data-a="eqfix" data-v="-1">− 1 m</button><button data-a="eqfix" data-v="1">+ 1 m</button><button data-a="eredo">Refaire</button></div>` : C.vue === 'leve' ? `<p class="rec">À la trentième seconde, plus d'un demi-lever compte pour un lever.</p><div class="q"><button data-a="eqfix" data-v="-1" ${b ? '' : 'disabled'}>− 1 lever</button><button data-a="eqfix" data-v="1">+ 1 lever</button><button data-a="eredo">Refaire</button></div>` : C.vue === 'equi' ? `<div class="q"><button data-a="eqfix" data-v="-1" ${b ? '' : 'disabled'}>− 1 perte</button><button data-a="eqfix" data-v="1">+ 1 perte</button><button data-a="eredo">Refaire</button></div>` : C.vue === 'repere' ? '<div class="q un"><button data-a="eredo">Choisir un autre repère</button></div>' : C.vue === 'tient' ? '<div class="q duo2"><button data-a="teff">Effacer le dernier essai</button><button data-a="eredo">Refaire le test</button></div>' : '<div class="q duo2"><button data-a="eundo">Corriger le dernier essai</button><button data-a="eredo">Refaire le test</button></div>'}${msg()}</div>`;
   const plus = `${C.tenir ? '<button data-a="etenir" id="srr">Chrono 3 s</button>' : ''}${C.signe ? '<button data-a="esign" aria-label="Changer le signe">+ / −</button>' : ''}`;
   return `<div class="live">${top}<div class="pv mv"><button data-a="eadj" data-v="-1" aria-label="Un peu moins">−</button><label><input id="ev" inputmode="decimal" autocomplete="off" aria-label="Mesure en ${esc(t.u)}" placeholder="–" style="width:${C.larg}ch" ${ess.t0 ? 'readonly' : ''} value="${ess.v !== null ? virg(ess.v) : ''}"><span>${esc(t.u)}</span></label><button data-a="eadj" data-v="1" aria-label="Un peu plus">+</button></div>
 <div id="pi" class="pi ${C.fixe ? 'fixe' : ''}">${dessin(ess.v)}</div><p class="rec" id="em" role="status">${essMsg()}</p>${affRec() ? `<p class="rec rg">${recTxt(p, t)}</p>` : ''}
@@ -529,6 +540,17 @@ ${go ? '<button class="p go" data-a="leplus">Aller-retour terminé<small>au pass
 <div class="q duo2"><button data-a="eqmoins" ${n ? '' : 'disabled'}>Retirer un aller-retour</button><button data-a="eredo" ${go ? '' : 'disabled'}>Recommencer</button></div>${msg()}</div>`;
 }
 document.addEventListener('input', e => { if (e.target.id === 'tmr') { ess.v = +e.target.value; $('#tme').textContent = ess.v; $('#tmt').textContent = dist(ess.n * 60 + ess.v); } });
+// Équilibre sur une jambe : un chrono qui monte jusqu'à 60 secondes, arrêté à la perte d'équilibre
+function tientView(t, top, i, b) {
+  const x = eqSecs(), go = ess.t0;
+  return `<div class="live">${top}<div class="duo eq"><div><div class="big" id="et">${Math.floor(x)}</div>secondes, 60 au maximum</div>${b === null ? '' : `<div><div class="big">${b}</div>secondes, meilleur essai</div>`}</div>
+<div class="jt"><i id="ej" style="width:${x / eqFin() * 100}%"></i></div>${affRec() ? `<p class="rec rg">${recTxt(jumper(), t)}</p>` : ''}
+${go ? '<button class="p go stop" data-a="tstop">Arrêter<small>perte d\'équilibre, ou le pied quitte le genou</small></button>' : `<button class="p go" data-a="eqgo">Démarrer${i ? " l'essai 2" : ''}<small>dès que la position est correcte</small></button>`}${regles(t)}
+<div class="q duo2">${go ? '<button data-a="tannul">Annuler cet essai</button>' : `<button data-a="teff" ${i ? '' : 'disabled'}>Effacer l'essai 1</button>`}<button data-a="equit" ${i && !go ? '' : 'disabled'}>Garder ${i ? `${b} s` : 'le résultat'}</button></div>${msg()}</div>`;
+}
+// Flexion du tronc : l'opérateur touche le point le plus bas atteint ; les repères du document diffèrent selon le sexe
+const REPM = { H: [[58], [88], [110], [134], [134, 'poing']], F: [[88], [110], [134], [134, 'poing'], [134, 'paume']] };
+const repView = (t, p) => `<div class="live">${essTop()}${REPM[p.sex] ? `<h2 class="fltt">Point le plus bas atteint, jambes tendues</h2><div class="flr">${window.CP_CNOSF.flx[p.sex][0].map((l, i) => `<button data-a="frep" data-v="${i + 1}">${window.CP_DESSINS.repere(REPM[p.sex][i][0], REPM[p.sex][i][1] || 'doigts')}<span>${i ? l : l + ', ou plus haut'}</span><b>${i + 1}</b></button>`).join('')}</div>${affRec() ? `<p class="rec rg">${recTxt(p, t)}</p>` : ''}${regles(t)}` : "<p class=\"but\">Les repères ne sont pas les mêmes pour les femmes et pour les hommes. Indiquez d'abord le genre du participant.</p>"}${msg()}</div>`;
 // Assis-debout : 30 secondes d'affilée, un appui par lever correct
 function leveView(t, s) {
   const x = eqSecs(), go = ess.t0, L = ess.n > 1 ? 'levers' : 'lever', k = s && niveau(t, s, ess.n);
@@ -542,9 +564,9 @@ function essChrono() {
   clearInterval(essTick); if (!ess?.t0) return;
   essTick = setInterval(() => {
     if (!ess?.t0) { clearInterval(essTick); return; }
-    if (['equi', 'leve', 'marche'].includes(MES[ess.id].vue)) {
-      const x = eqSecs(), a = $('#et'), j = $('#ej'); if (a) a.textContent = eqTxt(x); if ($('#tmm')) $('#tmm').textContent = tmMin(x); if (j) j.style.width = x / eqFin() * 100 + '%';
-      if (x >= eqFin()) { clearInterval(essTick); ess.el = eqFin() * 1000; ess.t0 = 0; awake(false); sonne(); act(MES[ess.id].vue === 'marche' ? () => { ess.v = 0; } : () => essPut(ess.n)); }
+    if (['equi', 'leve', 'marche', 'tient'].includes(MES[ess.id].vue)) {
+      const x = eqSecs(), a = $('#et'), j = $('#ej'); if (a) a.textContent = MES[ess.id].vue === 'tient' ? Math.floor(x) : eqTxt(x); if ($('#tmm')) $('#tmm').textContent = tmMin(x); if (j) j.style.width = x / eqFin() * 100 + '%';
+      if (x >= eqFin()) { clearInterval(essTick); ess.el = eqFin() * 1000; ess.t0 = 0; awake(false); sonne(); act(MES[ess.id].vue === 'marche' ? () => { ess.v = 0; } : MES[ess.id].vue === 'tient' ? async () => { ess.el = 0; await essPut(eqFin()); } : () => essPut(ess.n)); }
       return;
     }
     const x = (performance.now() - ess.t0) / 1000, e = $('#ev'); if (e) e.value = x.toFixed(1).replace('.', ','); document.querySelectorAll('.lane i').forEach(g => { g.style.left = Math.min(100, x / g.dataset.g * 100) + '%'; g.classList.toggle('deb', x / g.dataset.g < .5); });
@@ -595,7 +617,7 @@ const ATT = '<svg class="att" viewBox="0 0 24 24" aria-hidden="true"><path d="M1
 const regles = t => t.stop ? `<div class="regl"><b>${ATT}Règles de validation</b>${rich(t.stop)}</div>` : '';
 const head = (t, sansI, sansBut) => `<div class="ht"><h3>${esc(t.n)}</h3>${sansI ? '' : '<button class="i" data-a="aide" aria-label="Consignes">i</button>'}</div>${t.but && !sansBut ? `<p class="but obj">${esc(t.but)}</p>` : ''}`;
 const tete = (t, plus = '', sansI, sansBut) => `<div class="fh1">${pic(t)}<div>${head(t, sansI, sansBut)}${plus}</div></div>`;
-const NAMES = { nav: 'Navette', saut: 'Saut', grip: 'Handgrip', smbt: 'Médecine-ball', v30: '30 mètres', terrain: '3/4 de terrain', sit: 'Souplesse', fla: 'Flamant', ass: 'Assis-debout', tm6: 'Marche 6 min' };
+const NAMES = { nav: 'Navette', saut: 'Saut', grip: 'Handgrip', smbt: 'Médecine-ball', v30: '30 mètres', v50: '50 mètres', eq1: 'Équilibre', flx: 'Flexion tronc', gra: 'Handgrip assis', terrain: '3/4 de terrain', sit: 'Souplesse', fla: 'Flamant', ass: 'Assis-debout', tm6: 'Marche 6 min' };
 // Pictogrammes des tests ; un test ajouté par l'enseignant reçoit le dernier
 const PICS = {nav:'<path d="M6 8v32M42 8v32M12 18h23l-6-6M36 31H13l6 6"/>',
 saut:'<path d="M4 40h40M8 34C14 8 32 8 38 32M38 32l-7-4M38 32l3-8"/><path d="M8 40v-6"/>',
@@ -608,14 +630,18 @@ tm6:'<circle cx="17" cy="8" r="4.5"/><path d="M17 13l-1 13 8 6 1 10M16 26l-3 8-7
 ass:'<path d="M7 13v29M7 31h16v11"/><circle cx="18" cy="8.5" r="4.5"/><path d="M17 13v11h13v17h5"/><path d="M41 27V8M35.500 13.500L41 8l5.500 5.500"/>',
 terrain:'<g transform="translate(0 1.5)"><path d="M23 33H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2H43a2 2 0 0 1 2 2V25.5M23 4V33M3 14a4.5 4.5 0 0 1 0 9M45 14a4.5 4.5 0 0 0 0 9"/><circle cx="23" cy="18.5" r="4.2"/><circle cx="34.5" cy="33" r="8"/><path d="M34.5 25V21M32 21h5M34.5 33l3-3.5"/><path d="M34.5 8.4h.01M34.5 12.4h.01M34.5 16.4h.01"/></g>',
 autre:'<circle cx="24" cy="24" r="17"/><path d="M16 24l6 7 11-14"/>'};
+PICS.v50 = PICS.v30;
+PICS.eq1 = '<circle cx="24" cy="8" r="4.5"/><path d="M24 13v14M24 27v16h5M24 27l9 4-9 4M24 17l-6 10M24 17l6 9"/>';
+PICS.gra = '<circle cx="19" cy="8" r="4.5"/><path d="M18 14v15h13v13M18 17v7h12M9 14v28M9 32h15v10"/><path d="M30 20v8M30 24h9"/>';
+PICS.flx = '<circle cx="13" cy="27" r="4.5"/><path d="M32 43V21c0-6-9-7-14 1M32 43h-6M21 19l-3 20"/>';
 const pic = t => `<svg class="pic" viewBox="0 0 48 48" aria-hidden="true">${PICS[t.id] || PICS.autre}</svg>`, COCHE = '<svg class="co" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 8.5l3.5 4 7.5-9"/></svg>';
-const BATS = { staps: 'STAPS Fit', onaps: 'ONAPS adulte' };
+const BATS = { staps: 'STAPS Fit', onaps: 'ONAPS adulte', ado: 'ONAPS adolescents', s6: 'Aptitudes physiques 6ème', s2: 'Aptitudes physiques 2nde', cnosf: 'CNOSF adultes' };
 let bat = '';
-const lot = () => tests.filter(x => !bat || ona(x) === (bat === 'onaps')), batChoix = () => `<div class="sg2 bat" role="group" aria-label="Batterie de tests">${[['', 'Tous les tests'], ...Object.entries(BATS)].map(([k, l]) => `<button data-a="bat" data-v="${k}" aria-pressed="${bat === k}">${l}</button>`).join('')}</div>`;
-const manque = () => ONA.filter(k => !tests.some(t => t.id === k)), ajoutOna = () => manque().length ? `<p class="ona"><button class="p" data-a="addona">Ajouter ${manque().map(k => ({ ass: "l'assis-debout", tm6: 'la marche de 6 minutes' })[k]).join(' et ')}</button></p>` : '';
+const lot = () => bat === 'cnosf' ? LOTS.cnosf.map(k => tests.find(x => x.id === k)).filter(Boolean) : tests.filter(x => !bat || (LOTS[bat] ? LOTS[bat].includes(x.id) : !ona(x))), batChoix = () => `<div class="sg2 bat" role="group" aria-label="Batterie de tests">${[['', 'Tous les tests'], ...Object.entries(BATS)].map(([k, l]) => `<button data-a="bat" data-v="${k}" aria-pressed="${bat === k}">${l}</button>`).join('')}</div>`;
+const manque = () => ONA.filter(k => (!bat || LOTS[bat]?.includes(k)) && !tests.some(t => t.id === k)), ajoutOna = () => manque().length ? `<p class="ona"><button class="p" data-a="addona">Ajouter ${manque().map(k => ({ ass: "l'assis-debout", tm6: 'la marche de 6 minutes', v50: 'le sprint 50 mètres', eq1: "l'équilibre sur une jambe", flx: 'la flexion du tronc', gra: 'le handgrip assis' })[k]).join(', ').replace(/, ([^,]*)$/, ' et $1')}</button></p>` : '';
 const court = t => t.id === 'sit' ? t.n : NAMES[t.id] || t.n;
 // Où en est un participant pour un test, sans jamais donner le résultat
-const etat = (p, t) => { const r = MES[t.id] && passage(p, t), n = MES[t.id] && (!r || r.tries) ? essais(p, t).filter(x => x !== null).length : 0; return n && n < t.tr ? 'cours' : last(p, t.id) ? 'fait' : 'afaire'; };
+const etat = (p, t) => { const r = MES[t.id] && passage(p, t), n = MES[t.id] && (!r || r.tries) ? essais(p, t).filter(x => x !== null).length : 0; return n && n < (MES[t.id].libre || t.tr) ? 'cours' : last(p, t.id) ? 'fait' : 'afaire'; };
 const ETATS = { fait: COCHE + ' Fait', cours: 'En cours', afaire: 'À faire' };
 const tuile = (t, e, bas) => `<button class="tu ${e}" data-a="cur" data-v="${esc(t.id)}">${pic(t)}<b>${esc(court(t))}</b>${bas}</button>`;
 const msg = () => `<p class="msg" role="status">${esc(note)}</p>`;
@@ -641,7 +667,7 @@ function strip(t, R, pts) {
   const eff = NIV.map(l => [l, T.C.flat().filter(r => r.l === l).length]), bar = aSeuils(t, popDe(t));
   return `<div class="strip">${h}
   <div><div class="hg ${pts ? 'pts' : ''}" role="img" aria-label="${esc(t.n)}, répartition : ${T.C.map((c, i) => `${nom(i)} ${u}, ${c.length}`).filter((x, i) => T.C[i].length).join(' ; ')}">${ord(col)}<u style="left:${T.x}%"></u></div><div class="hl ${T.ent ? '' : 'bd'} ${T.N > 8 ? 'ser' : ''}">${ord(lab)}</div>
-  <p class="nv">${bar ? eff.map(([l, k]) => `<span class="${k ? '' : 'z'}"><i class="v${l}"></i>Niv. ${l} : <b>${k}</b></span>`).join('') : `Pas de barème ${pop === 'lv' ? 'de population générale' : 'de population STAPS'} pour ce test.`}</p></div>
+  <p class="nv">${bar ? eff.map(([l, k]) => `<span class="${k ? '' : 'z'}"><i class="v${l}"></i>Niv. ${l} : <b>${k}</b></span>`).join('') : ona(t) ? 'Pas de niveaux pour ce test.' : `Pas de barème ${pop === 'lv' ? 'de population générale' : 'de population STAPS'} pour ce test.`}</p></div>
   <div class="big">${fmt(T.md, t)} ${u}<small>médiane</small></div></div>`;
 }
 
@@ -1189,7 +1215,7 @@ const impView = () => {
 ${S.map(v => { const G = P.groups.filter(g => g.imp === v), n = P.people.filter(p => G.some(g => g.id === p.group)).length; return `<div class="row" style="margin-top:14px"><span>${G.map(g => `<b>${esc(g.name)}</b> ${anGr(g)}`).join(', ')} : ${pl(n, 'participant')}</span>${sure(['rmimp', v], 'Retirer cet import', 'Confirmer : effacer ces participants et tous leurs résultats')}</div>`; }).join('')}</div>`;
 };
 // Fiche de test : affichée dans Prof > Tests et imprimée sur une page A4 pour l'atelier
-const CAPS = { 'Force Inf': 'Force membres inférieurs', 'Force Sup': 'Force membres supérieurs' }, CAP0 = { tm6: 'Endurance', ass: 'Force membres inférieurs', smbt: 'Force membres supérieurs', terrain: 'Vitesse' };
+const CAPS = { 'Force Inf': 'Force membres inférieurs', 'Force Sup': 'Force membres supérieurs' }, CAP0 = { tm6: 'Endurance', ass: 'Force membres inférieurs', smbt: 'Force membres supérieurs', terrain: 'Vitesse', v50: 'Vitesse', eq1: 'Équilibre', flx: 'Souplesse', gra: 'Force membres supérieurs' };
 const capacite = t => t.cap ?? (t.dom ? CAPS[t.dom] || t.dom : CAP0[t.id] || '');
 // Seule photo gardée (demande de l'enseignant) : le dynamomètre, en bas de la fiche du handgrip
 const ficheVide = t => !['but', 'cons'].some(k => (t[k] || '').trim());
@@ -1214,7 +1240,7 @@ const presCorps = t => {
 const presHtml = (t, S) => `<div class="pl-h"><svg viewBox="0 0 700 220" preserveAspectRatio="xMaxYMid slice" aria-hidden="true"><path d="M0 20H330A190 190 0 0 1 520 210V400M0 58H330A152 152 0 0 1 482 210V400M0 96H330A114 114 0 0 1 444 210V400M0 134H330A76 76 0 0 1 406 210V400M0 -18H330A228 228 0 0 1 558 210V400"/></svg>${pic(t)}<h2 id="pl-n">${esc(t.n)}</h2><span>${esc(capacite(t))}</span><button data-a="presfin">Quitter</button></div>
 ${S ? ficheS(t, 'plein') : presCorps(t)}`;
 // Taille du texte : la plus grande qui tient sur l'écran, sans défilement
-const presTaille = e => { const b = e.querySelector('.pl-b'); if (matchMedia('(max-aspect-ratio:1/1)').matches) { e.style.removeProperty('--k'); return; } let k = 1.5; do e.style.setProperty('--k', k); while ((b.scrollHeight > b.clientHeight + 1) && (k = Math.round((k - .04) * 100) / 100) >= .5); };
+const presTaille = e => { const b = e.querySelector('.pl-b'), min = b.querySelectorAll('.fs').length > (b.querySelector('.fado') ? 2 : 3) ? .9 : .5; if (matchMedia('(max-aspect-ratio:1/1)').matches) { e.style.removeProperty('--k'); return; } let k = 1.5; do e.style.setProperty('--k', k); while ((b.scrollHeight > b.clientHeight + 1) && (k = Math.round((k - .04) * 100) / 100) >= min); };   // toutes les grilles d'un test : on fait défiler plutôt que de trop réduire
 // Fiche animée dans l'onglet Tests : même contenu, sans bandeau ; taille recalculée à chaque affichage
 const neufAnim = t => { const L = window.CP_ANIMS?.lect; if (L && t) for (const k of ['', '-mouv', '-vue']) delete L[t.id + k]; };
 const presIns = () => { document.documentElement.style.setProperty('--tete', `${$('header.top')?.offsetHeight || 0}px`); document.querySelectorAll('.pl.ins').forEach(presTaille); const b = $('.lt-t [aria-pressed=true]'), n = b?.parentNode; if (n && n.scrollWidth > n.clientWidth) n.scrollLeft = b.offsetLeft - n.offsetLeft - (n.clientWidth - b.offsetWidth) / 2; };
@@ -1234,15 +1260,44 @@ const REFS = { nav: [`${AGE18}, arrondis au palier`, REF_ORT], saut: [AGE18, REF
 const aSeuils = (t, k) => ['F', 'H'].some(x => (t[k]?.[x] || []).some(h => h.s != null));
 // La source n'est citée que si les seuils sont encore ceux du barème d'origine
 const dOrigine = (t, k) => { const o = (k === 'lvs' ? window.CP_LEVELS_STAPS : window.CP_LEVELS)?.[t.id]; return !!o && ['F', 'H'].every(x => [0, 1, 2, 3].every(i => t[k]?.[x]?.[i]?.s === o[x][i].s)); };
+// Grilles propres aux batteries ONAPS adolescents (par âge) et aux évaluations de 6ème et de 2nde (trois groupes)
+const ADO_N = ['À améliorer, à risque pour la santé', 'À améliorer', 'À maintenir, à améliorer si possible', 'Bon niveau, à maintenir', 'Très bon niveau, à maintenir'];
+const ONAPS23 = "ONAPS (2023). Fiches outils d'évaluation de la condition physique, enfants et adolescents.", EDU = (c, n) => `Ministère de l'Éducation nationale, DEPP (2026). Évaluation des aptitudes physiques des élèves de ${c}, descriptif détaillé. Éduscol, eduscol.education.gouv.fr/${n}.`;
+const SAUT2 = "deux sauts valides, le meilleur est retenu ; un essai de plus si un saut n'est pas valide.", CHR = "sans signal de départ. Le chronomètre démarre quand le pied arrière quitte le sol et s'arrête quand les épaules franchissent la ligne d'arrivée ; temps à 0,1 s près.", NAV3 = "arrêt quand l'élève est à plus de 2 mètres du plot au bip, trois fois de suite ; résultat : dernier palier entendu.";
+const PROTO = { ado: { nav: 'arrêt après deux passages de suite à plus de 2 mètres du plot au bip ; résultat : dernier palier entièrement complété.', grip: 'deux essais par main en alternant ; moyenne du meilleur essai de chaque main, sans encouragement.' }, s6: { nav: NAV3, saut: SAUT2, v30: CHR }, s2: { nav: NAV3, saut: SAUT2, v50: CHR } };
+const proto = (t, k) => PROTO[k]?.[t.id] ? `<b>Protocole de cette batterie :</b> ${PROTO[k][t.id]}` : '';
+const grilles = t => ['s6', 's2', 'cnosf', 'ado'].filter(k => (!bat || bat === k) && (k === 'ado' ? window.CP_ADO : k === 'cnosf' ? window.CP_CNOSF : window.CP_ECOLE?.[k])?.[t.id]);
+// CNOSF : tranche d'âge affichée (P.cno, rang 0 à 4, ou 'tous'), la plus jeune par défaut
+const CNO_N = ['', '', 'Valeur moyenne', '', ''], CNO_S = { eq1: 'HEPA', flx: 'HEPA', gra: 'HEPA', ass: 'FFEPMM Sport pour tous', tm6: "Enright et Sherrill (1998), étude menée chez des adultes de 40 à 80 ans : les valeurs avant 40 ans sont extrapolées" };
+const CNO_R = { eq1: "Le document ne donne que deux indices avant 61 ans, et aucune valeur pour 35 à 59 secondes après 50 ans chez les hommes.", gra: "* Le document indique « ≤ 29 », ce qui recouvre les indices 2 et 3 : coquille probable, 24 est notre lecture." };
+const REPC = t => t.id === 'ass' || t.id === 'tm6', cnoL = (t, L) => REPC(t) ? L.map((x, i) => i ? `≥ ${x}` : `< ${L[1]}`) : L;
+const gCno = (t, plein) => {
+  const g = window.CP_CNOSF[t.id], n = g.A.length, v = n === 1 ? 0 : P.cno === 'tous' ? 'tous' : +(P.cno || 0), S = [['F', 'Femmes'], ['H', 'Hommes']], tete = `<thead><tr><td></td>${CNO_N.map((l, i) => `<th scope="col" class="n${i + 1}"><b>${i + 1}</b>${l ? `<small>${l}</small>` : ''}</th>`).join('')}</tr></thead>`, lig = (l, L) => `<tr><th scope="row">${l}</th>${cnoL(t, L).map(x => `<td>${x}</td>`).join('')}</tr>`;
+  const tab = v === 'tous' ? `<div class="ados">${S.map(([x, l]) => `<table class="fs fado"><caption>${l}</caption>${tete}<tbody>${g.A.map((a, i) => lig(a, g[x][i])).join('')}</tbody></table>`).join('')}</div>` : `<table class="fs f5${t.id === 'flx' ? ' ftx' : ''}">${tete}<tbody>${S.map(([x, l]) => lig(l, g[x][v])).join('')}</tbody></table>`;
+  // Assis-debout et marche : une seule valeur par indice dans le document ; un niveau est atteint à partir de sa valeur (validé le 02/01/2027)
+  const r = t.id === 'gra' && ![0, 'tous'].includes(v) ? '' : REPC(t) ? `Le document donne une seule valeur par indice : un niveau est atteint à partir de sa valeur.${v === 'tous' ? '' : ` Valeur du document pour l'indice 1 : ${g.F[v][0]} pour les femmes, ${g.H[v][0]} pour les hommes.`}${t.id === 'ass' && [2, 'tous'].includes(v) ? ' Hommes de 40 à 49 ans : 18,75 et 19 se suivent, le niveau 2 ne peut donc pas être obtenu avec un nombre entier de levers.' : ''}` : CNO_R[t.id] || '';
+  return `<section class="fa-k"><div class="ag-h"><h4>${BATS.cnosf}<span class="ag-t">${n === 1 ? '' : `, ${v === 'tous' ? 'tous les âges' : g.A[v]}`}</span></h4>${n === 1 ? '<small>Même grille à tous les âges</small>' : `<label>Âge <select data-cno id="cno-${plein ? 'p' : 'e'}">${opt([...g.A.map((a, i) => [String(i), a]), ['tous', 'Tous les âges']], String(v))}</select></label>`}</div>${tab}<p class="so">${proto(t, 'cnosf') ? proto(t, 'cnosf') + '<br>' : ''}${r ? r + '<br>' : ''}<b>Source :</b> CNOSF, commission médicale (2012). Test d'évaluation de la condition physique pour les « Journées Sentez-vous Sport ». Valeurs : ${CNO_S[t.id]}.</p></section>`;
+};
+const gEcole = (t, k) => { if (k === 'cnosf') return ''; const g = window.CP_ECOLE[k][t.id]; return `<section class="fa-k"><h4>${BATS[k]}</h4><table class="fs f3"><thead><tr><td></td>${['À besoins', 'Fragile', 'Satisfaisant'].map((n, i) => `<th scope="col" class="n${2 * i + 1}">${n}</th>`).join('')}</tr></thead><tbody>${Object.entries(g).map(([x, L]) => `<tr><th scope="row">${{ F: 'Filles', H: 'Garçons' }[x] || 'Tous les élèves'}</th>${L.map(v => `<td>${v}</td>`).join('')}</tr>`).join('')}</tbody></table><p class="so">${proto(t, k) ? proto(t, k) + '<br>' : ''}<b>Source :</b> ${k === 's6' ? EDU('sixième', 5976) : EDU('seconde', 7070)}</p></section>`; };
+// Âge affiché (P.ado) : '' le plus avancé du tableau, 'tous' le tableau entier, sinon l'âge choisi, ramené aux âges du test
+const agesAdo = t => Object.keys(window.CP_ADO[t.id].F).map(Number), ageAdo = t => { const A = agesAdo(t); return P.ado === 'tous' ? 'tous' : P.ado ? Math.min(A[A.length - 1], Math.max(A[0], +P.ado)) : A[A.length - 1]; };
+const gAdo = (t, plein) => {
+  const g = window.CP_ADO[t.id], f = v => v.toLocaleString('fr-FR', { minimumFractionDigits: t.id === 'nav' ? 0 : 1 }).replace('-', '\u2212');
+  // Navette : paliers du niveau, comme dans le tableau d'origine ; autres tests : valeur basse du niveau
+  const cel = (L, i) => { if (i && L[i - 1] == null) return '–'; const b = L.slice(i).find(x => x != null); if (t.id !== 'nav') return i ? `≥ ${f(L[i - 1])}` : `< ${f(b)}`; if (!i) return b > 1 ? `≤ ${b - 1}` : '< 1'; const a = L[i - 1]; return b == null ? `≥ ${a}` : b - a === 1 ? a : `${a} ou ${b - 1}`; };
+  const tab = (x, l) => `<table class="fs fado"><caption>${l}</caption><thead><tr><td></td>${ADO_N.map((n, i) => `<th scope="col" class="n${i + 1}">${i + 1}<small>${n}</small></th>`).join('')}</tr></thead><tbody>${Object.entries(g[x]).map(([a, L]) => `<tr><th scope="row">${a} ans</th>${[0, 1, 2, 3, 4].map(i => `<td>${cel(L, i)}</td>`).join('')}</tr>`).join('')}</tbody></table>`;
+  const age = ageAdo(t), un = () => `<table class="fs f5"><thead><tr><td></td>${ADO_N.map((n, i) => `<th scope="col" class="n${i + 1}"><b>${i + 1}</b><small>${n}</small></th>`).join('')}</tr></thead><tbody>${[['F', 'Filles'], ['H', 'Garçons']].map(([x, l]) => { const L = g[x][age]; return `<tr><th scope="row">${l}</th>${[0, 1, 2, 3, 4].map(i => `<td>${t.id === 'nav' ? cel(L, i).toString().replace(/^≥ (.*)/, '$1<small> ou plus</small>').replace(/^≤ (.*)/, '$1<small> ou moins</small>').replace(/^< (.*)/, '<small>moins de </small>$1') : i ? `${f(L[i - 1])}<small> ou plus</small>` : `<small>moins de</small> ${f(L[0])}`}</td>`).join('')}</tr>`; }).join('')}</tbody></table>`;
+  return `<section class="fa-k"><div class="ag-h"><h4>${BATS.ado}<span class="ag-t">, ${age === 'tous' ? 'tous les âges' : age + ' ans'}</span></h4><label>Âge <select data-ado id="ado-${plein ? 'p' : 'e'}">${opt([...agesAdo(t).reverse().map(a => [String(a), a + ' ans']), ['tous', 'Tous les âges']], String(age))}</select></label></div>${age === 'tous' ? `<div class="ados">${tab('F', 'Filles')}${tab('H', 'Garçons')}</div>` : un()}<p class="so">${proto(t, 'ado') ? proto(t, 'ado') + '<br>' : ''}<b>Source :</b> ${ONAPS23} ${t.id === 'sit' ? `Valeurs de Tomkinson et al. (2018), 9 à 17 ans, zéro au niveau des pieds.${['tous', 17].includes(age) ? ' Garçons de 17 ans, niveau 4 : 9,8 cm, le 9,2 du tableau ONAPS étant une coquille.' : ''}` : `Valeurs d'Ortega et al. (2023), FitBack, 6 à 18 ans${t.id === 'nav' ? ', arrondies au palier' : ''}.`}${age === 'tous' || age === (t.id === 'sit' ? 17 : 18) ? ` ${age === 'tous' ? `La ligne ${t.id === 'sit' ? 17 : 18} ans` : 'Cette grille'} est aussi la « Population générale » de STAPS Fit.` : ''}</p></section>`;
+};
 const ficheS = (t, lire) => {
   const val = (h, d) => h?.s == null ? '–' : h.s.toLocaleString('fr-FR', { minimumFractionDigits: d, maximumFractionDigits: 2 }).replace('-', '\u2212');
   const table = k => `<table class="fs"><thead><tr><td></td>${[1, 2, 3, 4, 5].map(n => `<th scope="col" class="n${n}"><small>Niveau</small> ${n}</th>`).join('')}</tr></thead><tbody>${[['F', 'Femmes'], ['H', 'Hommes']].map(([x, l]) => { const L = t[k]?.[x] || [], d = Math.max(t.dec, ...['F', 'H'].flatMap(y => (t[k]?.[y] || []).map(h => (String(h.s ?? '').split('.')[1] || '').length))); return `<tr><th scope="row">${l}</th><td><small>${t.low ? 'plus de' : 'moins de'}</small> ${val(L[0], d)}</td>${[0, 1, 2, 3].map(i => `<td>${val(L[i], d)}<small> ${t.low ? 'ou moins' : 'ou plus'}</small></td>`).join('')}</tr>`; }).join('')}</tbody></table>`;
   const n = window.CP_REF?.t?.[t.id], src = k => !dOrigine(t, k) ? "Seuils saisis par l'enseignant." : k === 'lvs' ? `${SRC_STAPS}. Barème provisoire\u00a0: résultats L3 STAPS 2025${n ? ` (${n.F.n} femmes, ${n.H.n} hommes)` : ''}, répartis en cinq parts à peu près égales.` : `${srcGen(t)}. ${REFS[t.id] ? `${REFS[t.id][0]}.<br><cite>${REFS[t.id][1]}</cite>` : ''}`;
-  const pops = ona(t) ? [['lv', 'Niveaux']] : [['lv', 'Population générale'], ['lvs', 'Population STAPS']];
-  const corps = `<section class="fa-o"><h4>Seuils des niveaux</h4><p>Valeurs permettant de situer un niveau de performance, en ${esc({ kg: 'kilogrammes', cm: 'centimètres', m: 'mètres', s: 'secondes', pertes: "pertes d'équilibre" }[t.u] || t.u)}.</p></section>
-${pops.map(([k, l]) => `<section class="fa-k"><h4>${l}</h4>${aSeuils(t, k) ? `${table(k)}<p class="so"><b>Source :</b> ${src(k)}</p>` : `<p class="so">Pas de barème ${k === 'lv' ? 'de population générale' : 'de population STAPS'} pour ce test.</p>`}</section>`).join('')}`;
+  const G = grilles(t), pre = !bat && G.length ? 'STAPS Fit, p' : 'P', pops = ['v50', 'eq1', 'flx', 'gra'].includes(t.id) || ['ado', 's6', 's2', 'cnosf'].includes(bat) ? [] : ona(t) ? [['lv', bat ? 'Niveaux' : 'ONAPS adulte']] : [['lv', pre + 'opulation générale'], ['lvs', pre + 'opulation STAPS']];
+  const intro = `<section class="fa-o"><h4>Seuils des niveaux</h4><p>Valeurs permettant de situer un niveau de performance${t.id === 'flx' ? '' : ', en '}${t.id === 'flx' ? '' : esc({ kg: 'kilogrammes', cm: 'centimètres', m: 'mètres', s: 'secondes', pertes: "pertes d'équilibre" }[t.u] || t.u)}.</p></section>
+`, base = `${pops.map(([k, l]) => `<section class="fa-k"><h4>${l}</h4>${aSeuils(t, k) ? `${table(k)}<p class="so"><b>Source :</b> ${src(k)}</p>` : `<p class="so">Pas de barème ${k === 'lv' ? 'de population générale' : 'de population STAPS'} pour ce test.</p>`}</section>`).join('')}${G.filter(k => k !== 'ado').map(k => gEcole(t, k)).join('')}${G.includes('cnosf') ? gCno(t, lire === 'plein') : ''}`, ado = G.includes('ado') ? gAdo(t, lire === 'plein') : '', corps = intro + base + ado;
   // À l'écran : lecture, sans bandeau ni logo ; à l'impression : même cadre que la fiche de test
-  return lire === 'plein' ? `<div class="pl-b splein">${corps}</div>` : lire ? `<div class="fa slec" role="region" aria-label="Seuils des niveaux : ${esc(t.n)}">${corps}</div>` : cadre(t, `<div class="fa-b fa-s">${corps}</div>`);
+  return lire === 'plein' ? `<div class="pl-b splein">${corps}</div>` : lire ? `<div class="fa slec" role="region" aria-label="Seuils des niveaux : ${esc(t.n)}">${corps}</div>` : (base && ado && ageAdo(t) === 'tous' ? [intro + base, intro + ado] : [corps]).map(c => cadre(t, `<div class="fa-b fa-s">${c}</div>`)).join('');   // papier : le tableau par âge a sa propre page
 };
 // Avant l'impression : la plus grande taille de texte qui tient sur la page (hauteur = 1,41 fois la largeur, marges de l'imprimante comprises)
 const ajuste = e => { e.classList.add('mes'); e.querySelectorAll('.fa').forEach(a => { const b = a.querySelector('.fa-b'), H = a.offsetWidth * 1.41; a.style.minHeight = '0'; let z = 1.3; do { b.style.zoom = z; } while (a.offsetHeight > H - 20 && (z = Math.round((z - .02) * 100) / 100) >= .5); a.style.minHeight = ''; }); e.classList.remove('mes'); };
@@ -1258,7 +1313,7 @@ const PV = {
     if (P.rv) return bar + evProf(C);
     const U = utiles(t => g.some(p => last(p, t.id))), all = g.flatMap(p => U.map(t => last(p, t.id)).filter(Boolean)), tot = g.length * U.length;
     return `${bar}${lockView(C)}<section><h2>${C.g ? 'Résultats du groupe' : `Résultats de la promotion ${C.y}`}</h2>${C.g ? '' : `<p>${esc(C.L.map(x => x.name).join(', '))}</p>`}<div class="kp"><div><div class="big">${g.length}</div>participants</div><div><div class="big">${tot ? Math.round(all.length / tot * 100) : 0} %</div>des tests passés</div><div><div class="big">${all.filter(r => !r.ok).length}</div>hors protocole</div></div>
-${popChoix()}<p class="hx">Couleur : niveau de chaque participant, selon le barème de son genre. Triangle : médiane. À droite, les meilleurs résultats. Seuls comptent les participants ayant donné leur accord, sans les résultats hors protocole.${U.some(ona) ? ' Assis-debout et marche de 6 minutes : une seule grille, quelle que soit la population choisie.' : ''}</p>${U.map(t => strip(t, retenus(g, t.id), g.length <= 20)).join('')}</section><section><h2>Avancement</h2>${C.g ? matrix(g, U) : matrixG(C.L, g, U)}</section>${msg()}`;
+${popChoix()}<p class="hx">Couleur : niveau de chaque participant, selon le barème de son genre. Triangle : médiane. À droite, les meilleurs résultats. Seuls comptent les participants ayant donné leur accord, sans les résultats hors protocole.${U.some(t => LOTS.onaps.includes(t.id)) ? ' Assis-debout et marche de 6 minutes : une seule grille, quelle que soit la population choisie.' : ''}</p>${U.map(t => strip(t, retenus(g, t.id), g.length <= 20)).join('')}</section><section><h2>Avancement</h2>${C.g ? matrix(g, U) : matrixG(C.L, g, U)}</section>${msg()}`;
   },
   membres() {
     const bp = P.qr?.kind === 'bil' && P.people.find(p => p.code === P.qr.id);
@@ -1288,13 +1343,14 @@ ${L.map(carte).join('') || '<p>Aucune Team dans ce groupe.</p>'}
   tests() {
     const t = test(P.ed || cur); if (!t) return `<section><h2>Liste des tests</h2><p>La base est vide.</p><button class="p" data-a="init">Créer les tests de départ</button>${msg()}</section>`;
 // P.vue : '' fiche interactive (par défaut), 's' seuils des niveaux ; P.pap : mode impression (fiche ou seuils tels qu'imprimés)
-    const S = P.vue === 's', vide = ficheVide(t), rien = S ? !aSeuils(t, 'lv') && !aSeuils(t, 'lvs') : vide, bt = (a, k, l, on) => `<button data-a="${a}" data-v="${k}" aria-pressed="${!!on}">${l}</button>`;
+    const S = P.vue === 's', vide = ficheVide(t), fixe = S && (['ado', 's6', 's2', 'cnosf'].includes(bat) || ['v50', 'eq1', 'flx', 'gra'].includes(t.id)), rien = S ? !grilles(t).length && !aSeuils(t, 'lv') && !aSeuils(t, 'lvs') : vide, bt = (a, k, l, on) => `<button data-a="${a}" data-v="${k}" aria-pressed="${!!on}">${l}</button>`;
+    if (fixe) P.edit = false;   // grilles officielles : pas de modification
     if (!lot().length || !lot().includes(t)) return `<section class="lte">${batChoix()}${ajoutOna()}<p>Aucun test dans cette batterie.</p>${msg()}</section>`;
-    return `<section class="lte">${batChoix()}${bat === 'staps' ? '' : ajoutOna()}<nav class="lt-t" aria-label="Choix du test">${lot().map(x => `<button data-a="ed" data-v="${esc(x.id)}" aria-pressed="${x === t}" title="${esc(x.n)}">${pic(x)}<span>${esc(court(x))}</span>${x.cons ? '' : '<small>à compléter</small>'}</button>`).join('')}</nav>
+    return `<section class="lte">${batChoix()}${bat === 'staps' ? '' : ajoutOna()}<nav class="lt-t" aria-label="Choix du test">${lot().map(x => `<button data-a="ed" data-v="${esc(x.id)}" aria-pressed="${x === t}" title="${esc(x.n)}">${pic(x)}<span>${esc(court(x))}</span>${x.cons ? '' : '<small>à compléter</small>'}</button>`).join('')}</nav>${!S && !P.edit && proto(t, bat) ? `<p class="prb">${proto(t, bat)}</p>` : ''}
 <div class="cols"><div class="lt-m"><div role="group" aria-label="Contenu">${bt('fvue', '', 'Fiche du test', !S)}${bt('fvue', 's', 'Seuils des niveaux', S)}</div>
 <div role="group" aria-label="Mode">${bt('fmode', '', 'Mode interactif', !P.edit && !P.pap)}${bt('fmode', 'p', 'Mode impression', !P.edit && P.pap)}</div>
 <div role="group" aria-label="Actions du mode" class="am${t.id === 'nav' ? ' d' : ''}">${P.edit ? '' : P.pap ? embedded ? '' : `<button class="p ic" data-a="pfiche" ${rien ? 'disabled' : ''}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 8V3h10v5M7 17H3.5V8h17v9H17M7 13.5h10V21H7z"/></svg>Imprimer</button>` : `<button class="p" data-a="pres" ${rien ? 'disabled' : ''}>Plein écran</button>${t.id === 'nav' && !S ? '<button data-a="sopen">Bande-son</button>' : ''}`}</div>
-<div role="group" aria-label="Gestion"><button data-a="edit" aria-pressed="${!!P.edit}">${P.edit ? S ? 'Revenir aux seuils' : 'Revenir à la fiche' : 'Modifier'}</button><button data-a="newtest">Ajouter un test</button></div>${msg()}</div>
+<div role="group" aria-label="Gestion">${fixe ? '' : '<button data-a="edit" aria-pressed="' + !!P.edit + '">' + (P.edit ? S ? 'Revenir aux seuils' : 'Revenir à la fiche' : 'Modifier') + '</button>'}<button data-a="newtest">Ajouter un test</button></div>${msg()}</div>
 <div class="${P.edit ? 'pan' : 'lt-f'}">${P.edit ? '' : S ? ficheS(t, !P.pap) : P.pap || vide ? ficheT(t) : `<div class="pl ins" role="region" aria-label="Mode interactif : ${esc(t.n)}">${presCorps(t)}</div>`}${P.edit && S ? `<h3>Seuils des niveaux : ${esc(t.n)}</h3><p>Chaque seuil s'enregistre quand vous quittez son champ.</p>${ona(t) ? '' : popChoix()}<p>Valeurs permettant de situer un niveau de performance : limite ${t.low ? 'haute' : 'basse'} de chaque niveau. ${popDe(t) === 'lvs' ? `${SRC_STAPS}. Seuils provisoires, calculés sur la base L3 2025.` : window.CP_LEVELS?.[t.id] ? `${srcGen(t)}. Seuils modifiables ici.` : 'Ce test n\'a pas de barème de départ : saisissez vos seuils quand vous aurez collecté assez de résultats.'}</p>${popDe(t) === 'lvs' ? collected(t) : ''}${['F', 'H'].map(x => `<div class="f lv"><b>${x === 'F' ? 'Femmes' : 'Hommes'}</b>${[0, 1, 2, 3].map(i => { const h = t[popDe(t)]?.[x]?.[i] || {}, z = v => fmt(v, t); return `<label>Niveau ${i + 2}<input id="lv-${x}${i}" data-lv="${x}${i}" autocomplete="off" value="${h.s != null ? esc(String(h.s).replace('.', ',')) : ''}" placeholder="${h.lo != null && h.hi != null ? `${z(h.lo)} à ${z(h.hi)}` : h.hi != null ? `${t.low ? '≥' : '≤'} ${z(h.hi)}` : h.lo != null ? `${t.low ? '<' : '>'} ${z(h.lo)}` : 'à saisir'}"></label>`; }).join('')}</div>`).join('')}` : ''}${P.edit && !P.vue ? `<p>Chaque texte s'enregistre quand vous quittez son champ. Une ligne qui commence par « • » devient un point de liste.</p><div class="f"><label>Nom du test<input id="t-n" data-t="n" value="${esc(t.n)}"></label><label>Unité<input id="t-u" data-t="u" value="${esc(t.u)}"></label><label>Nombre d'essais<select id="t-tr" data-t="tr">${opt(['1', '2', '3', ...(t.tr > 3 ? [String(t.tr)] : [])], String(t.tr))}</select></label><label>Meilleur résultat<select id="t-low" data-t="low">${opt([['', 'Le plus élevé'], ['1', 'Le plus bas']], t.low ? '1' : '')}</select></label><label>Capacité physique<input id="t-cap" data-t="cap" maxlength="60" value="${esc(capacite(t))}"></label><label>Place dans le bilan<select id="t-dom" data-t="dom">${opt([['', 'Hors bilan'], ...DOMS.map(d => [d, d])], t.dom || '')}</select></label></div>
 <h3 style="margin-top:22px">Ce que voient les participants</h3>${champ(t, 'but', 'Objectif', 'Sous le nom du test, au moment de le choisir.')}${champ(t, 'cons', 'Consignes', "Après « Commencer le test », et derrière le bouton « i »." + (!window.CP_DESSINS?.[t.id] ? '' : illus(t) ? " Les dessins s'affichent à la place de ce texte." : net(t.cons) ? " Votre texte s'affiche à la place des dessins." : ''))}${window.CP_DESSINS?.[t.id] && net(t.cons) && !dOrig(t) ? `<p><button data-a="ill">${t.ill ? 'Afficher mon texte' : 'Afficher les dessins'}</button></p>` : ''}${champ(t, 'stop', 'Règles de validation', 'Sous le bouton de validation, pendant le test.')}
 <h3 style="margin-top:22px">Reste de la fiche, visible seulement ici</h3>${PF.filter(([k]) => !['but', 'cons', 'stop', ...MASQ].includes(k)).map(([k, l]) => champ(t, k, l)).join('')}<div class="row" style="margin-top:14px">${sure(['rmtest', t.id], 'Retirer ce test', 'Confirmer le retrait')}</div>` : ''}</div></div></section>`;
@@ -1539,6 +1595,10 @@ const A = {
   erep(v) { clear(); if (aLire('erep', v)) return; const f = etat(me, test(cur)) === 'fait'; A.ego(v); if (f && ess) A.eredo(); },
   eredo() { ess = { ...ess, t: ess.t.map(() => null), v: null, rid: null, t0: 0, el: 0, n: 0 }; awake(false); }, equit() { if (ess.t.includes(null) && (ess.t0 || ess.el || ess.n) && !confirmed('equit', '1')) return; ess = null; awake(false); clear(); },
   eqgo() { ess.t0 = performance.now(); awake(true); essChrono(); },
+  async tstop() { const x = Math.floor(eqSecs()); ess.t0 = 0; ess.el = 0; awake(false); if (x < 1) { note = 'Temps trop court : relancez le chrono.'; return; } await essPut(x); },
+  tannul() { ess.t0 = 0; ess.el = 0; awake(false); },
+  async teff() { const j = (ess.t.indexOf(null) + 1 || ess.t.length + 1) - 2; if (j >= 0) await essSet(j, null, null); },
+  async frep(v) { await essPut(+v); },
   tmadj(v) { ess.v = Math.min(59, Math.max(0, (ess.v || 0) + +v)); },
   async tmok() { await essPut(ess.n * 60 + (ess.v || 0)); },
   leplus() { ess.n++; navigator.vibrate?.(25); },
@@ -1653,7 +1713,7 @@ const A = {
   async trenew(v) { if (!confirmed('trenew', v)) return; const t = P.teams.find(x => x.id === v), old = t.key; t.key = code22(); await syncTeam(t); await db.patch('teams/' + v, { key: t.key }); await db.del('teamAccess/' + old); delete P.te?.[v]; note = "Nouveau QR créé. L'ancien ne fonctionne plus."; },
   async trm(v) { if (!confirmed('trm', v)) return; const t = P.teams.find(x => x.id === v); await oteTeam(t); note = 'Team supprimée. Les résultats sont conservés.'; },
   async init() { for (const [id, t] of Object.entries(TESTS)) await db.set('tests/' + id, t); await loadTests(); },
-  async addona() { for (const id of manque()) await db.set('tests/' + id, TESTS[id]); await loadTests(); bat = 'onaps'; P.ed = 'ass'; P.vue = ''; P.edit = false; note = 'Tests ajoutés.'; },
+  async addona() { const L = manque(); for (const id of L) await db.set('tests/' + id, TESTS[id]); await loadTests(); bat ||= L.every(k => LOTS.onaps.includes(k)) ? 'onaps' : L.every(k => LOTS.s2.includes(k)) ? 's2' : ''; P.ed = L[0]; P.vue = ''; P.edit = false; note = 'Tests ajoutés.'; },
   bat(v) { bat = v; note = ''; if (lot().length && !lot().some(t => t.id === (P.ed || cur))) P.ed = lot()[0]?.id || ''; P.edit = false; },
   async newtest() { const id = code22(), t = T('Nouveau test', 's', 0, false, 1, Math.max(0, ...tests.map(x => x.rank)) + 1); await db.set('tests/' + id, t); tests.push({ ...t, id }); bat = ''; P.ed = id; P.vue = ''; P.pap = false; P.edit = true; },
   async rmtest(v) { if (!confirmed('rmtest', v)) return; await db.del('tests/' + v); tests = tests.filter(t => t.id !== v); P.ed = ''; cur = tests[0]?.id || ''; note = 'Test retiré du catalogue. Les résultats déjà saisis ne sont pas effacés.'; },
@@ -1704,6 +1764,7 @@ document.addEventListener('change', e => {
   else if (d.t === 'dom') later(async () => { const t = test(P.ed || cur), o = tests.find(y => y !== t && x.value && y.dom === x.value); if (o) { o.dom = ''; await db.patch('tests/' + o.id, { dom: '' }); note = `« ${o.n} » ne figure plus dans le bilan.`; } t.dom = x.value; await db.patch('tests/' + t.id, { dom: t.dom }); });
   else if (d.t) { const t = test(P.ed || cur); t[d.t] = d.t === 'tr' ? +x.value : d.t === 'low' ? !!x.value : x.value.slice(0, 5000); db.patch('tests/' + t.id, { [d.t]: t[d.t] }); say('Enregistré.'); }
   else if (x.id === 'csvfile') { if (x.files[0]) later(() => importCsv(x.files[0])); }
+  else if (x.dataset.ado != null || x.dataset.cno != null) { const K = x.dataset.cno != null ? 'cno' : 'ado'; P[K] = x.value; const d = $('.pl[role=dialog]'), b = d?.querySelector('.pl-b'); if (b) { b.outerHTML = ficheS(test(P.ed || cur), 'plein'); dispatchEvent(new Event('resize')); } later(() => {}); setTimeout(() => $(`#${K}-${d ? 'p' : 'e'}`)?.focus(), 60); }
   else if (x.id === 'rsx') later(() => { P.sx = x.value; });
   else if (x.id === 'rgr') later(() => { P.rg = x.value; if (P.rg) { P.gid = P.rg; P.qr = null; ls.set('cp-group', P.gid); } });
   else if (x.id === 'tan') later(() => { P.cons.an = +x.value; P.tg = ''; P.te = {}; P.qr = null; });
