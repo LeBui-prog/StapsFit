@@ -59,6 +59,7 @@ function seedNoms(m) {
 
 // Démonstration déjà ouverte avec une version précédente : ajoute les fiches sans toucher aux textes saisis
 function upgrade(m) {
+  const ve = JSON.stringify(window.CP_EVAL_DEMO || 0); if (m['meta/eval']?.n !== ve) { seedEval(m); m['meta/eval'] = { n: ve }; }
   const n = m['meta/v']?.n || 0; if (n === 8) return;
   // Barème exact : remplace les seuils déduits, garde ceux saisis à la main
   for (const [id, lv] of Object.entries(window.CP_LEVELS || {})) { const t = m['tests/' + id]; if (t) t.lv = Object.fromEntries(['F', 'H'].map(s => [s, lv[s].map((h, i) => { const o = t.lv?.[s]?.[i]; return o?.s != null && !['nav', 'fla'].includes(id) ? { s: o.s } : h; })])); }
@@ -92,25 +93,27 @@ const opt = (a, v) => a.map(x => { const [k, l] = Array.isArray(x) ? x : [x, x |
 // Ordre des tests : d'abord ceux qui ont un barème (population générale), puis leur rang
 const sansBar = t => +!Object.values(t.lv || {}).some(L => L.some(h => h.s != null));
 const loadTests = async () => { tests = (await db.list('tests')).sort((a, b) => sansBar(a) - sansBar(b) || a.rank - b.rank); for (const t of tests) { t.lvs ??= window.CP_LEVELS_STAPS?.[t.id]; if (t.id === 'sit' && t.lv?.H?.[2]?.s === 9.2) t.lv.H[2].s = 9.8; if (t.id === 'terrain' && !net(t.cons)) { t.cons = TESTS.terrain.cons; t.src ||= TESTS.terrain.src; } if (t.id === 'smbt' && !net(t.place)) t.place = TESTS[t.id].place; for (const k of ['cons', 'stop', 'place']) if (t.id === 'nav' && t[k] === window.CP_ANCIEN?.[k]) t[k] = TESTS.nav[k]; } if (!tests.some(t => t.id === cur)) cur = tests[0]?.id || ''; };
-const loadPerson = async c => { const p = await db.get('profiles/' + c); if (!p || !p.active) return null; p.code = c; [p.res, p.id] = await Promise.all([db.list(`profiles/${c}/results`), db.get('names/' + c).catch(() => null)]); return p; };
+const loadPerson = async c => { const p = await db.get('profiles/' + c); if (!p || !p.active) return null; p.code = c; [p.res, p.id, p.ev] = await Promise.all([db.list(`profiles/${c}/results`), db.get('names/' + c).catch(() => null), db.list(`profiles/${c}/eval`).then(L => Object.fromEntries(L.map(x => [x.id, x]))).catch(() => ({}))]); return p; };
 async function loadMe(c) { me = await loadPerson(c); stats = me ? await db.get('stats/' + me.pub).catch(() => null) : null; if (me && !me.sex) itab = 'profil'; suivreSeance('individuel', me?.pub); }
 async function loadTeam(k) { team = await db.get('teamAccess/' + k); if (team) team.key = k; mates = team ? (await Promise.all(team.members.map(c => loadPerson(c).catch(() => null)))).filter(Boolean).sort((a, b) => a.num - b.num) : []; tstats = mates[0] ? await db.get('stats/' + mates[0].pub).catch(() => null) : null; suivreSeance('team', mates[0]?.pub); suivreAcces(k); }
 // L'enseignant ferme ou rouvre la saisie : l'appli déjà ouverte suit aussitôt. Une course en cours est gardée et reprend si la saisie est rouverte dans l'heure.
 const seances = {};
 function suivreSeance(k, pub) {
   seances[k]?.(); seances[k] = pub && db.watchDoc('stats/' + pub, x => {
-    const o = k === 'team' ? tstats : stats, change = !!o?.lock !== !!x.lock; if (k === 'team') tstats = x; else stats = x;
+    const o = k === 'team' ? tstats : stats, change = !!o?.lock !== !!x.lock, chq = evSig(o) !== evSig(x); if (k === 'team') tstats = x; else stats = x;
+    if (chq && view() === k) { if (qz && !qz.corr && x.ev?.[qz.id]?.s !== 1) { qz = null; note = `L'évaluation est fermée.`; } if (!change && !run && !ess) draw(); }
     if (!change || view() !== k) return;
     if (x.lock) { ess = null; lire = null; alerte = null; fi = false; manual = false; clear(); awake(false); } else { note = 'La saisie est rouverte.'; if (run && !(run.t0 && Date.now() - run.t0 < 36e5)) run = null; }
     draw();
   });
 }
 async function loadProf() {
-  const [g, tm, pr, rs, ar, nm, sc] = await Promise.all([db.list('groups'), db.list('teams'), db.list('profiles'), db.all('results'), db.list('archives'), db.list('names').catch(() => []), db.list('stats')]), noms = Object.fromEntries(nm.map(x => [x.id, x]));
+  const [g, tm, pr, rs, ar, nm, sc, av, qu] = await Promise.all([db.list('groups'), db.list('teams'), db.list('profiles'), db.all('results'), db.list('archives'), db.list('names').catch(() => []), db.list('stats'), db.all('eval').catch(() => []), db.list('quiz').catch(() => [])]), copies = {}, noms = Object.fromEntries(nm.map(x => [x.id, x]));
   P.archives = ar;
   P.groups = g.sort((a, b) => a.at - b.at); P.teams = tm;
-  for (const x of P.groups) x.lock = sc.find(y => y.id === x.pub)?.lock || 0;
-  const all = pr.map(p => ({ ...p, code: p.id, id: noms[p.id] || null, res: rs.filter(r => r.path.split('/')[1] === p.id) })).sort((a, b) => a.num - b.num);
+  for (const x of P.groups) { const s = sc.find(y => y.id === x.pub); x.lock = s?.lock || 0; x.ev = s?.ev || {}; x.evq = s?.evq || {}; }
+  P.quiz = qu.sort((a, b) => a.n.localeCompare(b.n, 'fr')); for (const x of av) (copies[x.path.split('/')[1]] ??= {})[x.id] = x;
+  const all = pr.map(p => ({ ...p, code: p.id, id: noms[p.id] || null, ev: copies[p.id] || {}, res: rs.filter(r => r.path.split('/')[1] === p.id) })).sort((a, b) => a.num - b.num);
   P.people = all.filter(p => p.active); P.old = all.filter(p => !p.active);   // anciens titulaires d'un numéro : restent dans la base anonyme
   if (!P.groups.some(x => x.id === P.gid)) P.gid = P.groups[0]?.id || '';
   for (const p of P.people) if (!p.ident) await donneCode(p);
@@ -642,6 +645,159 @@ ${[1, 2, 3, 4, 5].map(k => `<text class="k" x="194" y="${176 - k * 27}" text-anc
 <p class="ft"><img src="icons/staps-fit-individuel-192.png" alt="STAPS Fit" width="192" height="192"></p></div></article>`;
 }
 
+const A_EVAL = {};
+// ---- évaluation des connaissances ----
+// Questionnaires complets, avec les bonnes réponses : quiz/{id}, réservés à l'enseignant, importés d'un fichier (jamais dans ce code, qui est public).
+//   { n, t, qs: [{ id, q, c: [choix], ok: [numéros des bons choix, à partir de 0], x: explication }] }
+//   Association : en plus, l: [{ n: libellé, i: test dont on montre l'icône }] ; ok donne alors le bon choix de chaque ligne, et la réponse aussi (-1 = ligne vide).
+//   Une question ne rapporte ses points (p, 1 par défaut) que si tout est juste (toutes les lignes, pour une association) ; evN = lignes justes, pour le détail. La note est ramenée sur 20.
+// À l'ouverture pour un groupe : questions recopiées sans réponse dans stats/{pub}.ev[id] = { s: 1, n, t, at, qs: [{ id, q, c, m }] } ; à la fermeture : s: 2, avec ok et x.
+// Une copie par participant et par questionnaire, un seul envoi : profiles/{code}/eval/{id} = { r: { question: [choix] }, at, by }.
+let qz = null;   // copie en cours : { id, who, i, r } ; id = questionnaire ; i = nombre de questions : relecture ; corr : correction affichée
+const enTeam = () => view() === 'team', evStat = () => (enTeam() ? tstats : stats) || {}, evListe = o => Object.entries(o?.ev || {}).map(([id, z]) => ({ ...z, id })).sort((a, b) => a.n.localeCompare(b.n, 'fr')), evs = () => evListe(evStat()), evZ = id => evs().find(z => z.id === id);
+const evSig = x => Object.entries(x?.ev || {}).map(([k, z]) => k + z.s).sort().join();
+// Série : plusieurs questionnaires ouverts ensemble (champ v commun), un seul par participant. evq = { numéro du participant: questionnaire }, réparti à l'ouverture par l'appli Prof.
+const evSer = z => z.v || z.n, evSeries = Z => [...new Set(Z.map(evSer))];
+// Celui d'un participant : sa copie d'abord, sinon celui qui lui est attribué ; inscrit après l'ouverture : selon son numéro
+const evDe = (p, v, o = evStat()) => { const L = evListe(o).filter(z => evSer(z) === v), O = L.filter(z => z.s === 1); return L.find(z => p.ev?.[z.id]) || O.find(z => z.id === o.evq?.[p.num]) || O[(p.num - 1) % O.length]; };
+const evReste = v => mates.some(p => { const z = evDe(p, v); return z && !p.ev[z.id]; });
+const evIn = (i, x) => Number.isInteger(i) && i >= 0 && i < x.c.length;
+const evRep = (d, x) => { const a = Array.isArray(d.r?.[x.id]) ? d.r[x.id] : []; return x.l ? x.l.map((_, k) => evIn(a[k], x) ? a[k] : -1) : a.filter(i => evIn(i, x)); };
+const evMax = x => x.p || 1, evPts = (d, x) => evN(d, x) === (x.l ? x.l.length : 1) ? evMax(x) : 0;
+const evN = (d, x) => { const a = evRep(d, x); return x.l ? a.filter((i, k) => i === x.ok[k]).length : +(a.length === x.ok.length && x.ok.every(i => a.includes(i))); };
+const evBon = (d, z) => z.qs.reduce((n, x) => n + evPts(d, x), 0), evTot = z => z.qs.reduce((n, x) => n + evMax(x), 0);
+const evNote = (d, z) => evBon(d, z) / evTot(z) * 20, un = n => n.toLocaleString('fr-FR', { maximumFractionDigits: 1 });
+const evEtatQ = (r, x) => { const n = evRep({ r }, x).filter(i => i >= 0).length; return !n ? 0 : x.l && n < x.l.length ? 1 : 2; };   // 0 vide, 1 incomplète, 2 complète
+// Ordre des questions et des réponses propre à chaque étudiant, calculé d'après son code : le même s'il recharge la page. La copie garde les numéros d'origine.
+const evOrdre = (n, cle) => { let h = 2166136261; for (const c of cle) h = Math.imul(h ^ c.charCodeAt(0), 16777619); const o = Array.from({ length: n }, (_, i) => i);
+  for (let i = n - 1; i > 0; i--) { h = h + 0x6D2B79F5 | 0; let t = Math.imul(h ^ h >>> 15, 1 | h); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; const j = ((t ^ t >>> 14) >>> 0) % (i + 1); [o[i], o[j]] = [o[j], o[i]]; } return o; };
+const evQs = z => evOrdre(z.qs.length, qz.who + z.id).map(i => z.qs[i]), evIci = () => evQs(evZ(qz.id))[qz.i], evMel = (x, k) => evOrdre(k ? x.l.length : x.c.length, qz.who + x.id + (k || ''));
+const evCle = (c, id) => `cp-ev-${id}-${c}`, evGarde = () => ls.set(evCle(qz.who, qz.id), JSON.stringify({ i: qz.i, r: qz.r }));   // une page rechargée ne perd pas la copie
+const evFaites = (r, z) => z.qs.filter(x => evEtatQ(r, x) === 2).length;
+const evCarte = () => evSeries(evs()).map(v => {
+  const b = (h, p, bt) => `<section class="avc"><div><h2>${h}</h2><p>${p}</p></div>${bt}</section>`;
+  if (enTeam()) { const o = evs().find(z => evSer(z) === v && z.s === 1), n = mates.filter(p => { const z = evDe(p, v); return z && p.ev[z.id]; }).length; return !o || !mates.length ? '' : !evReste(v) ? b(`${esc(v)}\u00a0: terminé`, "Toute la Team a envoyé ses réponses. La correction sera dans l'appli individuelle de chacun.", '') : b(esc(v), `${esc(o.t)}. Chacun à son tour, ${n} sur ${mates.length} ${n > 1 ? 'ont' : 'a'} répondu.`, `<button class="p" data-a="eval" data-v="${esc(o.id)}">Ouvrir l'évaluation</button>`); }
+  const z = evDe(me, v); if (!z) return '';
+  const nq = `${z.qs.length} question${z.qs.length > 1 ? 's' : ''}`, N = esc(z.n), d = me.ev[z.id];
+  if (z.s === 1) return d ? b(`${N}\u00a0: réponses envoyées`, "La correction et votre note s'afficheront ici quand votre enseignant fermera l'évaluation.", '') : b(N, `${esc(z.t)}, ${nq}. Un seul envoi.`, `<button class="p" data-a="eval" data-v="${esc(z.id)}">${ls.get(evCle(me.code, z.id)) ? "Reprendre l'évaluation" : "Commencer l'évaluation"}</button>`);
+  return d ? b(`${N}\u00a0: ${un(evNote(d, z))} sur 20`, 'La correction est disponible.', `<button class="p" data-a="evcorr" data-v="${esc(z.id)}">Voir la correction</button>`) : '';
+}).join('');
+const evCorrA = (d, x, k) => { const a = evRep(d, x), n = evN(d, x); return `<article class="ec as"><p class="${n === x.l.length ? 'ju' : 'fx'}">${n} juste${n > 1 ? 's' : ''} sur ${x.l.length}</p><h3>${k + 1}. ${esc(x.q)}</h3><ul>${x.l.map((l, i) => { const j = a[i] === x.ok[i]; return `<li class="${j ? 'b' : 'm'}"><i aria-hidden="true">${j ? '✓' : '✕'}</i><span><b>${esc(l.n)}</b><br>${esc(x.c[x.ok[i]])}${j ? '' : `<small>${a[i] < 0 ? 'Sans réponse' : `${enProf() ? 'Réponse donnée' : 'Votre réponse'}\u00a0: ${esc(x.c[a[i]])}`}</small>`}</span></li>`; }).join('')}</ul>${x.x ? `<p class="xp">${esc(x.x)}</p>` : ''}</article>`; };
+const evCorr = (d, z) => z.qs.map((x, k) => { if (x.l) return evCorrA(d, x, k); const a = evRep(d, x), j = evPts(d, x); return `<article class="ec"><p class="${j ? 'ju' : 'fx'}">${j ? 'Juste' : a.length ? 'Faux' : 'Sans réponse'}</p><h3>${k + 1}. ${esc(x.q)}</h3><ul>${x.c.map((c, i) => x.ok.includes(i) || a.includes(i) ? `<li class="${x.ok.includes(i) ? 'b' : 'm'}"><i aria-hidden="true">${x.ok.includes(i) ? '✓' : '✕'}</i><span>${esc(c)}<small>${x.ok.includes(i) ? 'Bonne réponse' : ''}${a.includes(i) ? `${x.ok.includes(i) ? ', ' : ''}${enProf() ? (x.ok.includes(i) ? 'choisie' : 'Réponse choisie') : (x.ok.includes(i) ? 'votre choix' : 'Votre choix')}` : ''}</small></span></li>` : '').join('')}</ul>${x.x ? `<p class="xp">${esc(x.x)}</p>` : ''}</article>`; }).join('');
+// Relier : tests à gauche, capacités à droite, mêmes hauteurs de ligne dans chaque colonne, donc les traits se placent en pourcentage sans rien mesurer
+const evY = (i, n) => (i + .5) / n * 100, evTrait = (a, b, c = '') => `<path class="${c}" d="M0 ${a}C45 ${a} 55 ${b} 100 ${b}"/>`;
+const evLier = (x, rp) => { const nl = x.l.length, nc = x.c.length, t = qz.tl, c = qz.tc, G = evMel(x, 'l'), D = evMel(x);
+  return `<p class="mu">Touchez un test puis sa capacité, ou tracez le trait. Une capacité peut servir plusieurs fois.</p><div class="lie ${t != null ? 'vise' : ''}"><div>${G.map(i => [x.l[i], i]).map(([l, i]) => `<button type="button" id="lg-${i}" data-a="evlg" data-v="${i}" class="${rp[i] >= 0 ? 'on' : ''}" aria-pressed="${t === i}" aria-label="${esc(l.n)}, ${rp[i] >= 0 ? 'relié à ' + esc(x.c[rp[i]]) : 'pas encore relié'}"><span>${evPic(l.i)}<b>${esc(l.n)}</b></span><i></i></button>`).join('')}</div><svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">${rp.map((k, i) => k < 0 ? '' : evTrait(evY(G.indexOf(i), nl), evY(D.indexOf(k), nc), `t${k} ${t === i ? 'vu' : ''}`)).join('')}<path id="fil" d=""/></svg><div>${D.map(k => [x.c[k], k]).map(([n, k]) => `<button type="button" id="ld-${k}" data-a="evld" data-v="${k}" class="t${k} ${rp.includes(k) ? 'on' : ''}" aria-pressed="${c === k}"><i></i><span><b>${esc(n)}</b></span></button>`).join('')}</div></div>`; };
+// Icônes des tests absents de l'appli
+const EVP = { souplesse: '<circle cx="13" cy="24" r="4"/><path d="M33 42V21c0-8-11-9-16-1M21 20l-3 17M26 42h13"/>', lever: '<path d="M10 8v34M10 26h16v16M37 40V10M30 17l7-7 7 7"/>', plaques: '<circle cx="12" cy="31" r="7"/><circle cx="36" cy="31" r="7"/><path d="M13 17c6-8 15-8 21 0M35 8v9h-9"/>', marche: '<circle cx="26" cy="8" r="4"/><path d="M25 15l-3 13 8 6 2 9M22 28l-4 8-7 6M24 18l-8 5-2 6M25 18l5 6 7 2"/>' };
+const evPic = id => EVP[id] ? `<svg class="pic" viewBox="0 0 48 48" aria-hidden="true">${EVP[id]}</svg>` : pic({ id });
+const evRelie = (i, k) => { const y = evIci(), a = evRep({ r: qz.r }, y); a[i] = a[i] === k ? -1 : k; qz.r[y.id] = a; qz.tl = qz.tc = null; evGarde(); };   // refaire le même trait l'efface
+{ let fil = null;   // trait tracé au doigt ou à la souris
+  const bout = e => e?.closest?.('.lie button');
+  document.addEventListener('pointerdown', e => { const b = bout(e.target); fil = b && e.isPrimary ? { id: b.id, x: e.clientX, y: e.clientY } : null; if (b?.hasPointerCapture?.(e.pointerId)) b.releasePointerCapture(e.pointerId); });
+  document.addEventListener('pointermove', e => { if (!fil || (!fil.ok && Math.hypot(e.clientX - fil.x, e.clientY - fil.y) < 12)) return; const b = document.getElementById(fil.id), s = document.querySelector('.lie>svg'); if (!b || !s) { fil = null; return; } fil.ok = 1; if (e.clientY > innerHeight - 50) scrollBy(0, 12); else if (e.clientY < 50) scrollBy(0, -12);
+    const R = s.getBoundingClientRect(), B = b.getBoundingClientRect(), g = fil.id[1] === 'g', p = (x, y) => `${(x - R.left) / R.width * 100} ${(y - R.top) / R.height * 100}`; document.getElementById('fil').setAttribute('d', `M${g ? 0 : 100} ${(B.top + B.height / 2 - R.top) / R.height * 100}L${p(e.clientX, e.clientY)}`); });
+  document.addEventListener('pointerup', e => { const f = fil; fil = null; if (!f?.ok) return; const b = bout(document.elementFromPoint(e.clientX, e.clientY)); if (b && b.id[1] !== f.id[1]) { const [i, k] = f.id[1] === 'g' ? [f.id, b.id] : [b.id, f.id], y = evIci(); if (evRep({ r: qz.r }, y)[+i.slice(3)] !== +k.slice(3)) evRelie(+i.slice(3), +k.slice(3)); } draw(); });
+  document.addEventListener('pointercancel', () => { fil = null; document.getElementById('fil')?.setAttribute('d', ''); });
+}
+const enProf = () => view() === 'prof';
+const evView = () => {
+  const z = evZ(qz.id), haut = s => `<div class="lt"><b>${esc(enTeam() && !qz.who ? evSer(z) : z.n)}${s ? `<small>${esc(s)}</small>` : ''}</b><button data-a="evq" class="x">${qz.corr ? 'Fermer' : 'Quitter'}</button></div>`;
+  if (qz.corr) return `<div class="live qz">${haut(nomOuNum(me))}<p class="nt"><b>${un(evNote(me.ev[z.id], z))}</b> sur 20</p>${evCorr(me.ev[z.id], z)}</div>`;
+  if (!qz.who) return `<div class="live qz">${haut(team.name)}<p class="qui">Qui répond ?</p><div class="who">${mates.map(p => { const y = evDe(p, evSer(z)), f = !y || p.ev[y.id]; return `<button class="${f ? 'fait' : 'afaire'}" data-a="evqui" data-v="${esc(p.code)}" ${f ? 'disabled' : ''}><b>${esc(nomOuNum(p))}</b><small>${f ? COCHE + ' Envoyée' : esc(y.n)}</small></button>`; }).join('')}</div>${msg()}</div>`;
+  const p = enTeam() ? mates.find(x => x.code === qz.who) : me, Q = evQs(z), n = Q.length, x = Q[qz.i];
+  const jauge = `<div class="qj" aria-hidden="true">${Q.map((y, k) => `<i class="${evEtatQ(qz.r, y) === 2 ? 'on' : ''} ${k === qz.i ? 'ici' : ''}"></i>`).join('')}</div>`;
+  if (!x) { const f = evFaites(qz.r, z); return `<div class="live qz">${haut(nomOuNum(p))}${jauge}<h2>${f === n ? 'Toutes les questions ont une réponse' : `${n - f} question${n - f > 1 ? 's' : ''} à compléter`}</h2><p>Touchez une question pour la relire. Après l'envoi, vos réponses ne peuvent plus être modifiées. Votre enseignant verra votre nom et votre note.</p><ol class="rl">${Q.map((y, k) => `<li><button data-a="evi" data-v="${k}"><b>${k + 1}</b><span>${esc(y.q)}<small class="${evEtatQ(qz.r, y) === 2 ? '' : 'off'}">${['Sans réponse', 'Incomplet', 'Répondu'][evEtatQ(qz.r, y)]}</small></span></button></li>`).join('')}</ol>${msg()}<button class="p go" data-a="evok" ${Q.some(y => evEtatQ(qz.r, y)) ? '' : 'disabled'}>${qz.sur ? "Confirmer l'envoi" : 'Envoyer mes réponses'}</button></div>`; }
+  const rp = x.l && evRep({ r: qz.r }, x);
+  return `<div class="live qz">${haut(nomOuNum(p))}${jauge}<p class="qn">Question ${qz.i + 1} sur ${n}</p><fieldset><legend>${esc(x.q)}</legend>${x.l ? '' : '<p class="mu">Cochez toutes les bonnes réponses, et seulement celles-ci.</p>'}${x.l ? evLier(x, rp) : evMel(x).map(i => `<label class="rc"><input type="checkbox" id="ev-${i}" name="ev" data-ev="${i}" ${qz.r[x.id]?.includes(i) ? 'checked' : ''}><span>${x.ic ? evPic(x.ic[i]) : ''}${esc(x.c[i])}</span></label>`).join('')}</fieldset><div class="q duo2"><button data-a="evi" data-v="${qz.i - 1}" ${qz.i ? '' : 'disabled'}>Précédente</button><button class="p" data-a="evi" data-v="${qz.i + 1}">${qz.i === n - 1 ? 'Relire et envoyer' : 'Suivante'}</button></div></div>`;
+};
+const evOuvre = (c, id) => { let o = null; try { o = JSON.parse(ls.get(evCle(c, id))); } catch (e) { /* pas de copie en cours */ } qz = { id, who: c, i: Math.min(o?.i || 0, evZ(id).qs.length), r: o?.r || {} }; };
+const evPublic = ({ id, q, c, ic, l, p, ok, x }, corr) => ({ id, q, c, ...(ic ? { ic } : {}), ...(l ? { l } : {}), ...(p ? { p } : {}), ...(corr ? { ok, x: x || '' } : {}) });   // ce que voient les étudiants
+Object.assign(A_EVAL, {
+  eval(v) { clear(); fi = false; if (enTeam()) qz = { id: v, who: '' }; else evOuvre(me.code, v); scrollTo(0, 0); },
+  evqui(v) { const id = evDe(mates.find(p => p.code === v), evSer(evZ(qz.id))).id; clear(); evOuvre(v, id); scrollTo(0, 0); },
+  evlg(v) { v = +v; if (qz.tc != null) evRelie(v, qz.tc); else qz.tl = qz.tl === v ? null : v; },
+  evld(v) { v = +v; if (qz.tl != null) evRelie(qz.tl, v); else qz.tc = qz.tc === v ? null : v; },
+  evi(v) { note = ''; qz.sur = 0; qz.tl = qz.tc = null; qz.i = +v; evGarde(); scrollTo(0, 0); },
+  evq() { const liste = enTeam() && qz.who; clear(); qz = liste ? { id: qz.id, who: '' } : null; scrollTo(0, 0); },
+  evcorr(v) { clear(); qz = { id: v, corr: 1 }; scrollTo(0, 0); },
+  async evok() {
+    const id = qz.id; if (evZ(id)?.s !== 1) { note = "L'évaluation est fermée."; return; }
+    if (!qz.sur) { qz.sur = 1; return; }
+    const p = enTeam() ? mates.find(x => x.code === qz.who) : me, d = { r: qz.r, at: Date.now(), by: enTeam() ? 'team' : 'individuel' };
+    
+    // Envoi confirmé par le serveur avant d'effacer la copie gardée sur l'appareil
+    try { await db.tx([[`profiles/${p.code}/eval/${id}`, d]]); } catch (e) { note = e.code === 'permission-denied' ? "Envoi refusé : l'évaluation est fermée, ou cette copie a déjà été envoyée. Prévenez votre enseignant." : "Envoi impossible pour le moment. Vos réponses sont gardées sur cet appareil : vérifiez le réseau, puis recommencez."; qz.sur = 0; return; }
+    p.ev[id] = d; ls.set(evCle(p.code, id), ''); clear(); note = `${nomOuNum(p)} : réponses envoyées.`; qz = enTeam() && evReste(evSer(evZ(id))) ? { id, who: '' } : null; scrollTo(0, 0);
+  },
+  // Ouvre ou ferme ensemble tous les questionnaires de la série
+  async evouv(v) {
+    const Z = evLot(), g = P.groups.find(x => x.id === v), ferme = Z.some(z => g.ev[z.id]?.s === 1), at = Date.now();
+    const ev = { ...g.ev, ...Object.fromEntries(Z.map(z => [z.id, { s: ferme ? 2 : 1, n: z.n, t: z.t || '', ...(z.v ? { v: z.v } : {}), at, qs: z.qs.map(y => evPublic(y, ferme)) }])) }, evq = ferme ? g.evq : { ...g.evq, ...evRepart(g, Z.map(z => z.id)) };
+    await db.pose('stats/' + g.pub, { ev, evq, name: g.name }); g.ev = ev; g.evq = evq; note = '';
+  },
+  evser(v) { P.es = v; P.ez = P.cop = ''; note = ''; },
+  evz(v) { P.ez = v; P.cop = ''; note = ''; },
+  async evsup(v) { if (!confirmed('evsup', v)) return; const Z = evLot(); if (evPris(Z)) { note = `${v} est ouvert ou a déjà des copies : il n'est pas retiré.`; return; } await db.tx(Z.map(z => ['quiz/' + z.id, null])); P.quiz = P.quiz.filter(z => !Z.includes(z)); P.es = P.ez = ''; note = `${v} : retiré.`; },
+  rvue(v) { P.rv = v; P.cop = ''; note = ''; }, evcop(v) { P.cop = P.cop === v ? '' : v; },
+  async evrep(v) { if (!confirmed('evrep', v)) return; const p = P.people.find(x => x.code === v); const id = evCopie(p).id; await db.del(`profiles/${v}/eval/${id}`); delete p.ev[id]; P.cop = ''; note = `${qui(p)} peut repasser l'évaluation si elle est ouverte.`; },
+  evcsv() {
+    const Z = evLot(), C = choix(), sur = s => { s = String(s ?? ''); if (/^[=+\-@]/.test(s)) s = "'" + s; return `"${s.replace(/"/g, '""')}"`; };
+    const T = [...new Set(Z.flatMap(z => z.qs.map(x => x.q)))];   // une question commune à plusieurs questionnaires n'a qu'une colonne
+    const L = evGens(C).map(p => { const z = evCopie(p), d = z && p.ev[z.id], g = C.G.find(g => g.id === p.group); return [g.name, evTeam(p), p.id?.nom || '', p.id?.prenom || '', p.ident || p.num, z?.n || evDe(p, evSer(Z[0]), g)?.n || '', z ? un(evNote(d, z)) : '', ...T.map(t => { const x = z?.qs.find(x => x.q === t); return x ? evPts(d, x) : ''; })]; });
+    const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(['\ufeff' + [['Groupe', 'Team', 'Nom', 'Prénom', 'Code', 'Questionnaire', 'Note sur 20', ...T], ...L].map(l => l.map(sur).join(';')).join('\r\n')], { type: 'text/csv' }));
+    a.download = `${evSer(Z[0])} ${C.g ? C.g.name + ' ' : ''}${C.y}.csv`.replace(/[\\/:*?"<>|]/g, '-'); document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 6e4); note = 'Fichier créé. Il contient les noms : gardez-le pour vous.';
+  }
+});
+const evGens = C => P.people.filter(p => C.G.some(g => g.id === p.group)).sort((a, b) => C.G.findIndex(g => g.id === a.group) - C.G.findIndex(g => g.id === b.group) || a.num - b.num);
+const evLot = () => { const S = evSeries(P.quiz), v = S.includes(P.es) ? P.es : S[0]; return P.quiz.filter(z => evSer(z) === v); };
+const evCopie = p => evLot().find(z => p.ev[z.id]), evTeam = p => P.teams.find(t => t.members.includes(p.code))?.name || '';
+const evPris = Z => Z.some(z => P.people.some(p => p.ev[z.id]) || P.groups.some(g => g.ev[z.id]?.s === 1));
+// Dans chaque Team, le questionnaire le moins donné d'abord ; à égalité, le moins donné dans le groupe. Qui a déjà envoyé sa copie garde le sien.
+const evRepart = (g, ids) => {
+  const L = P.people.filter(p => p.group === g.id).sort((a, b) => a.num - b.num), M = {}, T = P.teams.filter(t => t.group === g.id).map(t => L.filter(p => t.members.includes(p.code))), nb = (l, i) => l.filter(p => M[p.num] === i).length;
+  for (const p of L) { const i = ids.find(i => p.ev[i]); if (i) M[p.num] = i; }
+  for (const l of [...T, L]) for (const p of l) if (!M[p.num]) M[p.num] = [...ids].sort((a, b) => (l === L ? 0 : nb(l, a) - nb(l, b)) || nb(L, a) - nb(L, b))[0];
+  return M;
+};
+// Fichier préparé pour l'appli : un questionnaire, ou une liste ; un même id remplace le questionnaire, sauf s'il a déjà des copies
+async function evImport(f) {
+  let Z; try { Z = [JSON.parse(await f.text())].flat(); } catch (e) { Z = []; }
+  const bon = z => z && /^[A-Za-z0-9]{1,20}$/.test(z.id) && z.n && Array.isArray(z.qs) && z.qs.length && z.qs.every(x => x.id && x.q && Array.isArray(x.c) && x.c.length > 1 && Array.isArray(x.ok) && x.ok.length && x.ok.every(i => x.c[i] !== undefined) && (!x.l || (x.l.length === x.ok.length && x.l.every(l => l.n))));
+  if (!Z.length || !Z.every(bon)) { note = "Ce fichier n'est pas un questionnaire."; return; }
+  const N = Z.map(z => z.n).join(' et '), s = Z.length > 1 ? 's' : '';
+  if (evPris(Z)) { note = `${N} : déjà ouvert${s} ou avec des copies, donc pas remplacé${s}.`; return; }
+  const D = Z.map(z => ({ n: String(z.n), t: String(z.t || ''), ...(z.v ? { v: String(z.v) } : {}), qs: z.qs }));
+  try { await db.tx(Z.map((z, i) => ['quiz/' + z.id, D[i]])); } catch (e) { note = e.code === 'permission-denied' ? "Import refusé par la base : publiez d'abord les nouvelles règles Firebase." : 'Import impossible : vérifiez le réseau, puis recommencez.'; return; }
+  P.quiz = [...P.quiz.filter(y => !Z.some(z => z.id === y.id)), ...Z.map((z, i) => ({ ...D[i], id: z.id }))].sort((a, b) => a.n.localeCompare(b.n, 'fr')); P.es = evSer(Z[0]); P.ez = ''; note = `${N} : importé${s}.`;
+}
+// Association : réussite moyenne, puis test par test avec l'erreur la plus fréquente
+const evParLigne = (x, k, D) => { const n = D.length, A = D.map(d => evRep(d, x)), T = x.l.map((_, i) => A.filter(a => a[i] === x.ok[i]).length), J = D.filter(d => evPts(d, x)).length, pc = Math.round(J / n * 100);
+  return `<details class="rq" open><summary><span class="t"><b>${k + 1}. ${esc(x.q)}</b></span><span class="bq" aria-hidden="true"><i style="width:${pc}%"></i></span><span class="big">${pc} %<small>${J} sur ${n}</small></span></summary><ul class="pl2">${x.l.map((l, i) => { const E = [...new Set(A.map(a => a[i]))].map(j => [j === x.ok[i] || j < 0 ? 0 : A.filter(a => a[i] === j).length, x.c[j]]).sort((a, b) => b[0] - a[0])[0]; return `<li><span><b>${esc(l.n)}</b><small>${esc(x.c[x.ok[i]])}</small></span><span class="bq" aria-hidden="true"><i style="width:${T[i] / n * 100}%"></i></span><span class="ps1"><b>${T[i]} sur ${n}</b>${E[0] > 1 ? `<small>Erreur fréquente\u00a0: ${esc(E[1])}</small>` : ''}</span></li>`; }).join('')}</ul></details>`; };
+const evProf = C => {
+  const Z = evLot(), imp = `<label class="imq">Importer un questionnaire<input type="file" id="evfile" accept=".json,application/json"></label>`;
+  if (!Z.length) return `<section><h2>Évaluation</h2><p>Aucun questionnaire pour le moment.</p>${imp}${msg()}</section>`;
+  const v = evSer(Z[0]), S = evSeries(P.quiz), plus = Z.length > 1, G = evGens(C), R0 = G.filter(evCopie), N = R0.map(p => { const z = evCopie(p); return evNote(p.ev[z.id], z); }), n0 = R0.length, moy = a => un(a.reduce((x, y) => x + y, 0) / a.length);
+  const inter = `${S.length > 1 ? `<div class="pop" role="group" aria-label="Questionnaire">${S.map(y => `<button data-a="evser" data-v="${esc(y)}" aria-pressed="${y === v}">${esc(y)}</button>`).join('')}</div>` : ''}<section class="lk"><h2>${esc(v)}</h2><p>${plus ? `Activez l'interrupteur pour ouvrir l'évaluation au groupe. Les ${Z.length} questionnaires s'ouvrent ensemble et sont répartis entre les membres de chaque Team.` : "Activez l'interrupteur pour ouvrir ce questionnaire au groupe, dans les applis individuelle et Team."} Quand vous le désactivez, chaque étudiant voit sa note et la correction.</p><div class="sws">${C.G.map(g => { const e = Z.map(z => g.ev[z.id]?.s || 0), o = e.includes(1); return `<button class="sw" role="switch" aria-checked="${o}" data-a="evouv" data-v="${esc(g.id)}"><i aria-hidden="true"></i><span><b>${esc(g.name)}</b><small>${o ? 'Ouvert' : e.includes(2) ? 'Fermé, correction visible' : 'Pas encore ouvert'}</small></span></button>`; }).join('')}</div></section>`;
+  const fin = `<section><h2>Questionnaires</h2>${imp}<p>${sure(['evsup', v], `Retirer ${esc(v)}`, 'Confirmer le retrait')}</p></section>`;
+  if (!G.length) return inter + msg() + fin;
+  const kp = `<section><h2>${C.g ? 'Notes du groupe' : `Notes de la promotion ${C.y}`}</h2><div class="kp"><div><div class="big">${n0} sur ${G.length}</div>copies reçues</div><div><div class="big">${n0 ? moy(N) : '–'}</div>moyenne sur 20</div>${plus && n0 ? Z.map(z => { const a = R0.filter(p => evCopie(p) === z).map(p => evNote(p.ev[z.id], z)); return `<div><div class="big">${a.length ? moy(a) : '–'}</div>moyenne, ${esc(z.n)}</div>`; }).join('') : ''}<div><div class="big">${n0 ? `${un(Math.min(...N))} à ${un(Math.max(...N))}` : '–'}</div>de la plus basse à la plus haute</div></div>`;
+  const nc = 5 + (C.g ? 0 : 1) + (plus ? 1 : 0);
+  const tab = `<div class="scroll"><table class="mx ev"><thead><tr>${C.g ? '' : '<th>Groupe</th>'}<th>Étudiant</th><th>Team</th>${plus ? '<th>Questionnaire</th>' : ''}<th>Note</th><th>Questions justes</th><th>Copie</th></tr></thead><tbody>${G.map(p => { const g = C.G.find(g => g.id === p.group), z = evCopie(p), d = z && p.ev[z.id], q = z || evDe(p, v, g); return `<tr>${C.g ? '' : `<td class="qui">${esc(g.name)}</td>`}<td class="qui"><b>${esc(nomOuNum(p))}</b></td><td>${esc(evTeam(p)) || '–'}</td>${plus ? `<td>${q ? esc(q.n) : '–'}</td>` : ''}${d ? `<td><b>${un(evNote(d, z))}</b></td><td>${z.qs.filter(x => evPts(d, x)).length} sur ${z.qs.length}</td><td><button data-a="evcop" data-v="${esc(p.code)}" aria-expanded="${P.cop === p.code}">${P.cop === p.code ? 'Fermer' : 'Voir'}</button></td>` : '<td colspan="3" class="nr">Pas encore de copie</td>'}</tr>${d && P.cop === p.code ? `<tr class="cp"><td colspan="${nc}"><div class="ecs">${evCorr(d, z)}</div>${sure(['evrep', p.code], 'Effacer cette copie et faire repasser', 'Confirmer : effacer la copie')}</td></tr>` : ''}`; }).join('')}</tbody></table></div>${msg()}${embedded ? '' : '<p><button data-a="evcsv">Télécharger les notes (CSV)</button></p>'}</section>`;
+  const z = Z.find(z => z.id === P.ez) || Z[0], R = G.filter(p => p.ev[z.id]), n = R.length, choixQ = plus ? `<div class="pop" role="group" aria-label="Questionnaire">${Z.map(y => `<button data-a="evz" data-v="${esc(y.id)}" aria-pressed="${y === z}">${esc(y.n)}</button>`).join('')}</div>` : '';
+  const parQ = n0 ? `<section><h2>Réussite par question</h2>${choixQ}${!n ? '<p>Aucune copie pour ce questionnaire.</p>' : z.qs.map((x, k) => { if (x.l) return evParLigne(x, k, R.map(p => p.ev[z.id])); const j = R.filter(p => evPts(p.ev[z.id], x)).length, pc = Math.round(j / n * 100); return `<details class="rq"><summary><span class="t"><b>${k + 1}. ${esc(x.q)}</b></span><span class="bq" aria-hidden="true"><i style="width:${pc}%"></i></span><span class="big">${pc} %<small>${j} sur ${n}</small></span></summary><ul>${x.c.map((c, i) => { const y = R.filter(p => evRep(p.ev[z.id], x).includes(i)).length; return `<li class="${x.ok.includes(i) ? 'b' : ''}"><span>${esc(c)}${x.ok.includes(i) ? '<small>Bonne réponse</small>' : ''}</span><b>${y} choix</b></li>`; }).join('')}</ul></details>`; }).join('')}</section>` : '';
+  return inter + kp + tab + parQ + fin;
+};
+// Copies fictives, seulement dans la page d'essai (CP_EVAL_DEMO absent de l'appli) ; les deux premiers participants n'ont pas encore répondu au premier questionnaire
+function seedEval(m) {
+  const Z = window.CP_EVAL_DEMO || [], ouv = (z, s) => ({ s, n: z.n, t: z.t, v: z.v, at: 1, qs: z.qs.map(y => evPublic(y, s === 2)) }); if (!Z.length) return;
+  for (const k of Object.keys(m)) if (k.includes('/eval/')) delete m[k];   // essai précédent
+  for (const { id, ...z } of Z) m['quiz/' + id] = z;
+  ['DemoParticipant', 'DemoAncien'].forEach((b, g) => Z.forEach((z, w) => { for (let i = g ? 1 : 3; i <= 8; i++) if (m['profiles/' + b + i] && (i - 1) % Z.length === w) m[`profiles/${b}${i}/eval/${z.id}`] = { r: Object.fromEntries(z.qs.map((x, k) => [x.id, x.l ? x.ok.map((o, j) => (i * 5 + j * 3 + g) % 7 < 5 || o > 3 && i % 2 ? o : o === 2 ? 3 : o === 3 ? 2 : (o + 1) % x.c.length) : (i * 7 + k * k * 3 + g + w * 2) % 10 < 6 + k % 3 ? x.ok : [x.c.map((_, y) => y).filter(y => !x.ok.includes(y))[(i + k) % (x.c.length - x.ok.length)]]])), at: Date.now(), by: i % 2 ? 'team' : 'individuel' }; }));
+  const evq = Object.fromEntries(Array.from({ length: 20 }, (_, i) => [i + 1, Z[i % Z.length].id]));
+  ['', '2'].forEach((g, k) => { m['stats/demoStats' + g] = { ...m['stats/demoStats' + g], evq, ev: Object.fromEntries(Z.map(z => [z.id, ouv(z, 1 + k)])) }; });
+}
+
 // ---- écrans ----
 const gate = (what, id) => `<section class="gate"><h2>Ouvrir ${what}</h2><p>Scannez le QR code remis par votre enseignant avec l'appareil photo. Vous pouvez aussi saisir le code inscrit sous le QR.</p><label>Lien ou code<input id="gate" autocomplete="off" autocapitalize="off" spellcheck="false"></label><button class="p" data-a="open" data-v="${id}">Ouvrir</button>${msg()}</section>`;
 const CADENAS = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7.5a4 4 0 0 1 8 0V11"/></svg>';
@@ -699,7 +855,7 @@ const ptabs = () => [['tests', 'Tests'], ['resultats', 'Résultats'], ['records'
 const V = {
   individuel() {
     if (!me) return gate('mon espace', 'c');
-    return `${bandeau()}<nav class="sub four n5" aria-label="Rubriques">${[['profil', 'Profil'], ['tests', 'Tests'], ['resultats', 'Résultats'], ['bilan', 'Bilan'], ['records', 'Records']].map(([k, l]) => `<button data-a="itab" data-v="${k}" aria-pressed="${itab === k}">${l}</button>`).join('')}</nav>${tests.length || itab === 'profil' ? IV[itab]() : '<section><p>Votre enseignant n\'a pas encore préparé les tests.</p></section>'}`;
+    return `${bandeau()}<nav class="sub four n5" aria-label="Rubriques">${[['profil', 'Profil'], ['tests', 'Tests'], ['resultats', 'Résultats'], ['bilan', 'Bilan'], ['records', 'Records']].map(([k, l]) => `<button data-a="itab" data-v="${k}" aria-pressed="${itab === k}">${l}</button>`).join('')}</nav>${itab === 'profil' || itab === 'records' ? '' : evCarte()}${tests.length || itab === 'profil' ? IV[itab]() : '<section><p>Votre enseignant n\'a pas encore préparé les tests.</p></section>'}`;
   },
   team() {
     if (!team) return vi ? viView() : gate("l'espace Team", 't');
@@ -708,11 +864,11 @@ const V = {
     if (ttab === 'records') return nv + recView(tstats?.rec, tstats?.at);
     // Seuls les participants inscrits avec leur nom ; sans nom, ils restent dans les ateliers sous leur numéro
     const ins = mates.filter(nomDe);
-    if (ttab === 'team') return `${nv}<section class="narrow"><h2>${esc(team.name)}</h2>${team.cons ? `<p class="tcad${team.ouv ? ' ouv' : ''}">${team.ouv ? CADOUV + 'Votre enseignant modifie la Team' : CADENAS + 'Team constituée'}</p>` : ''}<p class="tinf">${tstats?.name ? `<b>${esc(tstats.name)}</b>, ` : ''}${ins.length ? `${ins.length} participant${ins.length > 1 ? 's' : ''}` : "les noms des participants ne sont pas encore saisis"}</p>
+    if (ttab === 'team') return `${nv}${evCarte()}<section class="narrow"><h2>${esc(team.name)}</h2>${team.cons ? `<p class="tcad${team.ouv ? ' ouv' : ''}">${team.ouv ? CADOUV + 'Votre enseignant modifie la Team' : CADENAS + 'Team constituée'}</p>` : ''}<p class="tinf">${tstats?.name ? `<b>${esc(tstats.name)}</b>, ` : ''}${ins.length ? `${ins.length} participant${ins.length > 1 ? 's' : ''}` : "les noms des participants ne sont pas encore saisis"}</p>
 ${ins.length ? `<table class="tme"><thead><tr><th>Nom</th><th>Prénom</th><th>Genre</th></tr></thead><tbody>${ins.map(p => `<tr><td><b>${esc(p.id.nom || '–')}</b></td><td>${esc(p.id.prenom || '–')}</td><td>${p.sex === 'F' ? 'Femme' : p.sex === 'H' ? 'Homme' : '–'}</td></tr>`).join('')}</tbody></table>` : ''}
 <button class="p go" data-a="ttab" data-v="ateliers">Voir les ateliers</button></section>${verrou() ? '' : affView()}`;
     const nb = x => mates.filter(p => etat(p, x) === 'fait').length, fini = tests.filter(x => mates.length && nb(x) === mates.length).length;
-    if (!fi) return `${nv}<section><h2>${esc(team.name)}</h2><p>${fini} atelier${fini > 1 ? 's' : ''} sur ${tests.length} terminé${fini > 1 ? 's' : ''}</p>${note ? msg() : ''}<div class="tus av">${tests.map(x => { const n = nb(x), tous = mates.length && n === mates.length, c = n || mates.some(p => etat(p, x) === 'cours'); return avecAnim(x, tuile(x, tous ? 'fait' : c ? 'cours' : 'afaire', `<span class="seg" aria-hidden="true">${mates.map((_, i) => `<i class="${i < n ? 'on' : ''}"></i>`).join('')}</span><small>${tous ? COCHE + ' Tous passés' : n ? `${n} sur ${mates.length} passé${n > 1 ? 's' : ''}` : c ? 'En cours' : 'À passer'}</small>`)); }).join('')}</div></section>
+    if (!fi) return `${nv}${evCarte()}<section><h2>${esc(team.name)}</h2><p>${fini} atelier${fini > 1 ? 's' : ''} sur ${tests.length} terminé${fini > 1 ? 's' : ''}</p>${note ? msg() : ''}<div class="tus av">${tests.map(x => { const n = nb(x), tous = mates.length && n === mates.length, c = n || mates.some(p => etat(p, x) === 'cours'); return avecAnim(x, tuile(x, tous ? 'fait' : c ? 'cours' : 'afaire', `<span class="seg" aria-hidden="true">${mates.map((_, i) => `<i class="${i < n ? 'on' : ''}"></i>`).join('')}</span><small>${tous ? COCHE + ' Tous passés' : n ? `${n} sur ${mates.length} passé${n > 1 ? 's' : ''}` : c ? 'En cours' : 'À passer'}</small>`)); }).join('')}</div></section>
 <section><h2>Avancement de la Team</h2>${matrix(mates)}</section>${install()}`;
     if (verrou()) return `${nv}<section class="narrow"><button class="ret" data-a="fermer">‹ Tous les ateliers</button>${tete(t)}<table class="tme"><thead><tr><th>Participant</th><th>Résultat</th></tr></thead><tbody>${mates.map(p => { const r = last(p, t.id); return `<tr><td><b>${esc(nomOuNum(p))}</b></td><td>${r ? `${esc(mes(r.v, t))}${r.ok ? '' : '<br><span class="off">Hors protocole</span>'}` : 'Pas de résultat'}</td></tr>`; }).join('')}</tbody></table></section>`;
     const qui = (p, a, plus = '') => { const e = etat(p, t); return `<button class="${e}" data-a="${a}" data-v="${esc(p.code)}"><b>${esc(nomOuNum(p))}</b><small>${e === 'afaire' ? 'À passer' : ETATS[e]}</small>${plus}</button>`; };
@@ -803,8 +959,9 @@ const lockView = C => `<section class="lk"><h2>Fin de séance</h2><p>Activez l'i
 const PV = {
   records: () => attenteView() + recView(recTop(recRows(true))),
   resultats() {
-    const C = choix(), g = C.ppl, bar = `<nav class="sub ans" aria-label="Année">${annees().map(y => `<button data-a="ran" data-v="${y}" aria-pressed="${y === C.y}">${y}</button>`).join('')}</nav><div class="bar"><label>Groupe<select id="rgr" ${C.L.length ? '' : 'disabled'}>${opt(C.L.length ? [...(C.L.length > 1 ? [['', 'Tous les groupes']] : []), ...C.L.map(x => [x.id, x.name])] : [['', 'Aucun']], C.g?.id || '')}</select></label><label>Genre<select id="rsx">${opt([['', 'Tous'], ['F', 'Femmes'], ['H', 'Hommes']], P.sx || '')}</select></label><button data-a="refresh">Actualiser</button></div>`;
+    const C = choix(), g = C.ppl, bar = `<nav class="sub ans" aria-label="Année">${annees().map(y => `<button data-a="ran" data-v="${y}" aria-pressed="${y === C.y}">${y}</button>`).join('')}</nav><div class="bar"><label>Groupe<select id="rgr" ${C.L.length ? '' : 'disabled'}>${opt(C.L.length ? [...(C.L.length > 1 ? [['', 'Tous les groupes']] : []), ...C.L.map(x => [x.id, x.name])] : [['', 'Aucun']], C.g?.id || '')}</select></label>${P.rv ? '' : `<label>Genre<select id="rsx">${opt([['', 'Tous'], ['F', 'Femmes'], ['H', 'Hommes']], P.sx || '')}</select></label>`}<button data-a="refresh">Actualiser</button></div><div class="pop" role="group" aria-label="Résultats affichés">${[['', 'Tests'], ['q', 'Évaluation']].map(([k, l]) => `<button data-a="rvue" data-v="${k}" aria-pressed="${(P.rv || '') === k}">${l}</button>`).join('')}</div>`;
     if (!C.L.length) return `${bar}<section><h2>Résultats</h2><p>Aucun groupe en ${C.y}. Créez-le ou importez-le dans Membres.</p>${msg()}</section>`;
+    if (P.rv) return bar + evProf(C);
     const all = g.flatMap(p => tests.map(t => last(p, t.id)).filter(Boolean)), tot = g.length * tests.length;
     return `<div class="rfin"><div>${bar}</div>${lockView(C)}</div><section><h2>${C.g ? 'Résultats du groupe' : `Résultats de la promotion ${C.y}`}</h2>${C.g ? '' : `<p>${esc(C.L.map(x => x.name).join(', '))}</p>`}<div class="kp"><div><div class="big">${g.length}</div>participants</div><div><div class="big">${tot ? Math.round(all.length / tot * 100) : 0} %</div>des tests passés</div><div><div class="big">${all.filter(r => !r.ok).length}</div>hors protocole</div></div>
 ${popChoix()}<p class="hx">Couleur : niveau de chaque participant, selon le barème de son genre. Triangle : médiane. À droite, les meilleurs résultats. Seuls comptent les participants ayant donné leur accord, sans les résultats hors protocole.</p>${tests.map(t => strip(t, retenus(g, t.id), g.length <= 20)).join('')}</section><section><h2>Avancement</h2>${C.g ? matrix(g) : matrixG(C.L, g)}</section>${msg()}`;
@@ -1008,7 +1165,7 @@ const paper = (c, html, avant) => { const e = $('.sheet'); e.className = 'sheet 
 function step(k) { const a = faits(runN()); run.log.push(k); const b = faits(runN()); note = b > a ? `Palier ${b} validé !` : ''; navigator.vibrate?.(b > a ? [60, 60, 60] : 25); keepRun(); }
 const field = id => ($(id)?.value || '').trim();
 const confirmed = (k, v) => { if (draft.sure === k + ',' + v) { delete draft.sure; return true; } draft.sure = k + ',' + v; return false; };
-const newPerson = async (n, id = {}) => { const c = code22(), g = P.groups.find(x => x.id === P.gid), d = { num: n, group: P.gid, pub: g.pub, age: AGES[1], sex: id.sex || '', consent: false, active: true }, p = { ...d, code: c, res: [], id: null }; await db.set('profiles/' + c, d); P.people.push(p); if (id.nom || id.prenom) await idEcrit(p, { nom: id.nom || '', prenom: id.prenom || '' }); await donneCode(p); return c; };
+const newPerson = async (n, id = {}) => { const c = code22(), g = P.groups.find(x => x.id === P.gid), d = { num: n, group: P.gid, pub: g.pub, age: AGES[1], sex: id.sex || '', consent: false, active: true }, p = { ...d, code: c, res: [], ev: {}, id: null }; await db.set('profiles/' + c, d); P.people.push(p); if (id.nom || id.prenom) await idEcrit(p, { nom: id.nom || '', prenom: id.prenom || '' }); await donneCode(p); return c; };
 const suite = () => Math.max(0, ...inGroup().map(p => p.num)) + 1;
 // Fichier CSV : une ligne par participant. Colonnes annee, groupe, nom, prenom, genre, puis une colonne par test ; « ? » après une valeur = à vérifier.
 const cellules = (l, sep) => { const o = []; let c = '', q = false; for (let i = 0; i < l.length; i++) { const x = l[i]; if (q) { if (x !== '"') c += x; else if (l[i + 1] === '"') { c += x; i++; } else q = false; } else if (x === '"') q = true; else if (x === sep) { o.push(c); c = ''; } else c += x; } return [...o, c].map(x => x.replace(/\s+/g, ' ').trim()); };
@@ -1039,7 +1196,7 @@ async function importeGroupes() {
       for (const [i, x] of L.entries()) {
         const pre = `G${numGr(P.groups.at(-1))}${x.sex === 'F' ? 'F' : 'G'}${an}E`, pris = [...P.people, ...P.old].map(p => p.ident); do g.der[pre] = (g.der[pre] || 0) + 1; while (pris.includes(pre + g.der[pre]));
         const c = code22(), d = { num: i + 1, group: id, pub: g.pub, age: AGES[1], sex: x.sex, consent: ok, active: true, ident: pre + g.der[pre] }, p = { ...d, code: c, res: [], id: { nom: x.nom, prenom: x.prenom, aff: ok } };
-        await db.set('profiles/' + c, d); await db.set('names/' + c, { ...p.id }); P.people.push(p);
+        await db.set('profiles/' + c, d); await db.set('names/' + c, { ...p.id }); p.ev = {}; P.people.push(p);
         // Date réelle inconnue : seule l'année est affichée. val = déjà vérifié ; sans val, le résultat passe par la liste d'attente des records.
         for (const r of x.res) { const at = Date.UTC(an, 8, 1) + ++k + (r.d ? 1e6 : 0), y = { test: r.t, v: r.v, ok: true, at, by: 'team', imp: 1, an, ...(r.d ? {} : { val: 1 }) }; await db.set(`profiles/${c}/results/${r.t}-${at}`, y); p.res.push({ ...y, id: `${r.t}-${at}` }); }
       }
@@ -1049,10 +1206,11 @@ async function importeGroupes() {
   } finally { suivre(); }
   note = `Import terminé : ${gr.length} groupe${gr.length > 1 ? 's' : ''}, ${n} participants, ${nr} résultats.${doute ? ` ${doute} à vérifier dans Records s'il bat un record.` : ''}`;
 }
-const wipe = async p => { if (p.id) await db.del('names/' + p.code); for (const r of [...p.res]) await delResult(p, r); await db.del('profiles/' + p.code); P.people = P.people.filter(x => x !== p); };
+const wipe = async p => { for (const k of Object.keys(p.ev || {})) await db.del(`profiles/${p.code}/eval/${k}`); if (p.id) await db.del('names/' + p.code); for (const r of [...p.res]) await delResult(p, r); await db.del('profiles/' + p.code); P.people = P.people.filter(x => x !== p); };
 const swapTeams = async (a, b) => { for (const t of P.teams.filter(t => t.members.includes(a))) { t.members = b ? t.members.map(c => c === a ? b : c) : t.members.filter(c => c !== a); await db.patch('teams/' + t.id, { members: t.members }); await syncTeam(t); } };
 const go = (kind, c) => kind === 'c' ? loadMe(c) : loadTeam(c);
 const A = {
+  ...A_EVAL,
   lnon() { if (lire.eq) fi = false; lire = null; }, loui() { if (lire.eq) { lire = null; scrollTo(0, 0); return; } const { a, v } = lire; lire = { lu: true }; A[a](v); lire = null; },
   pop(v) { pop = v; ls.set('cp-pop', v); },
   alok() { confirmes.add(cleRec(alerte.p, alerte.t, alerte.v)); alerte = null; note = 'Record enregistré, à valider par votre enseignant.'; },
@@ -1176,8 +1334,9 @@ const A = {
     if (!confirmed('renew', v)) return; const p = P.people.find(x => x.code === v), c = code22(), { num: n, group, pub, age, sex, consent, ident } = p;
     const q = { num: n, group, pub, age, sex, consent, active: true, ...(ident ? { ident } : {}) }; await db.set('profiles/' + c, q);
     for (const { id, path, ...d } of p.res) await db.set(`profiles/${c}/results/${id}`, d);
+    for (const [k, { id, path, ...d }] of Object.entries(p.ev || {})) await db.set(`profiles/${c}/eval/${k}`, d);
     const nom = p.id && { nom: p.id.nom || '', prenom: p.id.prenom || '', aff: !!p.id.aff }; if (nom) await db.set('names/' + c, nom);
-    await swapTeams(v, c); P.people.push({ ...q, code: c, id: nom, res: p.res.map(({ path, ...r }) => r) }); await wipe(p); P.people.sort((x, y) => x.num - y.num);
+    await swapTeams(v, c); P.people.push({ ...q, code: c, id: nom, ev: p.ev, res: p.res.map(({ path, ...r }) => r) }); await wipe(p); P.people.sort((x, y) => x.num - y.num);
     P.qr = { kind: 'ind', id: c }; note = `Nouveau QR pour ${nomDe({ id: nom }) || ident || 'le n° ' + n} : l'ancien ne fonctionne plus, les résultats sont conservés.`;
   },
   imnon() { P.imp = null; note = ''; }, async imoui() { say('Import en cours, gardez cette page ouverte…'); await new Promise(f => setTimeout(f, 50)); await importeGroupes(); },
@@ -1228,7 +1387,9 @@ document.addEventListener('change', e => {
   if (e.target.id === 'impfile') { const f = e.target.files[0]; if (f) act(() => lireGroupes(f)); return; }
   if (e.target.id === 'sonfile') { const f = e.target.files[0]; if (f) act(async () => { if (f.size !== MP3.size) { note = "Ce fichier n'est pas la bande-son sur laquelle la jauge est calée."; return; } mp3 = f; note = 'Bande-son prête.'; await idb(o => o.put(f, 'nav')).catch(() => { note = 'Bande-son prête pour cette fois : cet appareil ne peut pas la garder.'; }); }); return; }
   const x = e.target, d = x.dataset, later = f => setTimeout(() => act(f));
-  if (d.rf) later(() => { rf[d.rf] = x.value; });
+  if (d.ev) { const id = evIci().id; qz.r[id] = [...document.querySelectorAll('[data-ev]:checked')].map(y => +y.dataset.ev); evGarde(); document.querySelectorAll('.qj i')[qz.i].classList.toggle('on', !!qz.r[id].length); }
+  else if (x.id === 'evfile') { if (x.files[0]) later(() => evImport(x.files[0])); }
+  else if (d.rf) later(() => { rf[d.rf] = x.value; });
   else if (d.aff) later(async () => { await idEcrit(me, { aff: x.checked }); note = 'Choix enregistré : il s\'appliquera à la prochaine mise à jour des records.'; });
   else if (d.id) later(async () => {   // Membres : prénom, nom, genre
     const p = P.people.find(y => y.code === d.code), v = x.value.replace(/\s+/g, ' ').trim().slice(0, 40); note = '';
@@ -1265,8 +1426,9 @@ function draw() {
   if (lire && (view() === 'prof' || (view() === 'team') !== !!lire.eq)) lire = null;
   if (son && view() !== 'prof') sonStop(); if (alerte && (view() === 'prof' || !(view() === 'team' ? mates : [me]).includes(alerte.p))) alerte = null;
   if (ess && (view() === 'prof' || !jumper())) ess = null;
+  if (qz && (view() === 'prof' || (!evZ(qz.id) || qz.corr ? enTeam() || !me?.ev?.[qz.id] || evZ(qz.id)?.s !== 2 : qz.who ? !(enTeam() ? mates : [me]).some(p => p?.code === qz.who) : !enTeam()))) qz = null;
   if (view() === 'individuel' && ((run && !verrou()) || ess)) fi = false;   // au retour du test : les tuiles, avec le message
-  document.body.classList.toggle('fige', fi && view() === 'individuel' && itab === 'tests'); document.body.classList.toggle('running', !!((run && !verrou()) || son || ess || lire)); $('#app').innerHTML = (son ? sonView() : run && !verrou() ? liveView() : ess ? essView() : lire ? lireView() : accueil() + V[view()]()) + (aide && view() !== 'prof' ? help(run && !verrou() ? test('nav') : test(cur)) : '') + (alerte ? alerteView() : ''); presIns(); profAlerte();
+  document.body.classList.toggle('fige', fi && view() === 'individuel' && itab === 'tests'); document.body.classList.toggle('running', !!((run && !verrou()) || son || ess || lire || qz)); $('#app').innerHTML = (son ? sonView() : run && !verrou() ? liveView() : ess ? essView() : lire ? lireView() : qz ? evView() : accueil() + V[view()]()) + (aide && view() !== 'prof' ? help(run && !verrou() ? test('nav') : test(cur)) : '') + (alerte ? alerteView() : ''); presIns(); profAlerte();
   document.querySelectorAll('header nav a').forEach(a => a.hash.slice(1) === view() ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'));
   if (f) { const e = document.getElementById(f); e?.focus({ preventScroll: true }); if (car != null) e?.setSelectionRange?.(car, car); }
   if (aVider || aRelire) setTimeout(applique);

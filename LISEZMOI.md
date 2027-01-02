@@ -57,3 +57,9 @@ Prof > Membres > « Importer des groupes avec leurs résultats » : fichier CSV,
 ## Installation sur iPhone
 
 Dans Safari et sur iPhone, `individuel.html` et `team.html` ne déclarent pas de manifeste : l'icône ajoutée à l'écran d'accueil doit ouvrir l'adresse affichée, avec le code du QR (après le « # »). Fonctionnement confirmé sur iPhone.
+
+## Évaluation
+
+Publier d'abord `firestore.rules`. Prof > Résultats > Évaluation : importer `questionnaires-condition-physique.json`, puis activer l'interrupteur d'un groupe. Les questionnaires s'ouvrent ensemble et sont répartis entre les membres de chaque Team ; constituer les Teams avant d'ouvrir. L'ordre des questions et des réponses change d'un étudiant à l'autre. Désactiver l'interrupteur ferme l'évaluation et affiche à chacun sa note et la correction.
+
+**Ne jamais déposer le fichier des questionnaires sur GitHub : il contient les bonnes réponses.**

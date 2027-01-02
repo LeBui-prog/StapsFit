@@ -30,6 +30,19 @@ service cloud.firestore {
         && d.by in ['individuel', 'team'];
     }
 
+    // Évaluation ouverte par l'appli Prof : stats/{pub}.ev[questionnaire].s : 1 = ouverte, 2 = fermée avec correction
+    function evalOuverte(code, q) {
+      let s = /databases/$(database)/documents/stats/$(get(/databases/$(database)/documents/profiles/$(code)).data.pub);
+      return exists(s) && get(s).data.get('ev', {}).get(q, {}).get('s', 0) == 1;
+    }
+    function validEval(d) {
+      return d.keys().hasOnly(['r', 'at', 'by']) && d.keys().hasAll(['r', 'at', 'by'])
+        && d.r is map && d.r.size() <= 60
+        && d.at is int && d.by in ['individuel', 'team'];
+    }
+
+    // Questionnaires avec les bonnes réponses : enseignant uniquement
+    match /quiz/{id} { allow read, write: if isTeacher(); }
     match /teachers/{uid} {
       allow get: if request.auth != null && request.auth.uid == uid;
       allow list, write: if false;
@@ -127,6 +140,12 @@ service cloud.firestore {
         allow update: if isTeacher();
         allow delete: if isTeacher() || (isActive(code) && verrou(code) == 0);
       }
+      // Évaluation : une copie par participant, un seul envoi, tant qu'elle est ouverte
+      match /eval/{q} {
+        allow read: if isTeacher() || isActive(code);
+        allow create: if isTeacher() || (isActive(code) && evalOuverte(code, q) && validEval(request.resource.data));
+        allow update, delete: if isTeacher();
+      }
     }
     // Nom et prénom, à part des profils et des résultats : écrits par l'enseignant.
     // Avec son QR, le participant lit son propre nom et choisit seulement s'il s'affiche dans les records.
@@ -138,5 +157,6 @@ service cloud.firestore {
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['aff']) && request.resource.data.aff is bool);
     }
     match /{path=**}/results/{rid} { allow read: if isTeacher(); }
+    match /{path=**}/eval/{q} { allow read: if isTeacher(); }
   }
 }
