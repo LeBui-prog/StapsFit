@@ -682,7 +682,7 @@ const evFaites = (r, z) => z.qs.filter(x => evEtatQ(r, x) === 2).length;
 const evCarte = () => evSeries(evs()).map(v => {
   const b = (h, p, bt) => `<section class="avc"><div><h2>${h}</h2><p>${p}</p></div>${bt}</section>`;
   if (enTeam()) { const o = evs().find(z => evSer(z) === v && z.s === 1), n = mates.filter(p => { const z = evDe(p, v); return z && p.ev[z.id]; }).length; return !o || !mates.length ? '' : !evReste(v) ? b(`${esc(v)}\u00a0: terminé`, "Toute la Team a envoyé ses réponses. La correction sera dans l'appli individuelle de chacun.", '') : b(esc(v), `${esc(o.t)}. Chacun à son tour, ${n} sur ${mates.length} ${n > 1 ? 'ont' : 'a'} répondu.`, `<button class="p" data-a="eval" data-v="${esc(o.id)}">Ouvrir l'évaluation</button>`); }
-  const z = evDe(me, v); if (!z) return '';
+  const z = evDe(me, v); if (!z || (itab === 'resultats' ? !me.ev[z.id] : itab !== 'tests' || me.ev[z.id])) return '';   // Tests : à faire ; Résultats : envoyée, puis notée
   const nq = `${z.qs.length} question${z.qs.length > 1 ? 's' : ''}`, N = esc(z.n), d = me.ev[z.id];
   if (z.s === 1) return d ? b(`${N}\u00a0: réponses envoyées`, "La correction et votre note s'afficheront ici quand votre enseignant fermera l'évaluation.", '') : b(N, `${esc(z.t)}, ${nq}. Un seul envoi.`, `<button class="p" data-a="eval" data-v="${esc(z.id)}">${ls.get(evCle(me.code, z.id)) ? "Reprendre l'évaluation" : "Commencer l'évaluation"}</button>`);
   return d ? b(`${N}\u00a0: ${un(evNote(d, z))} sur 20`, 'La correction est disponible.', `<button class="p" data-a="evcorr" data-v="${esc(z.id)}">Voir la correction</button>`) : '';
@@ -733,7 +733,7 @@ Object.assign(A_EVAL, {
     
     // Envoi confirmé par le serveur avant d'effacer la copie gardée sur l'appareil
     try { await db.tx([[`profiles/${p.code}/eval/${id}`, d]]); } catch (e) { note = e.code === 'permission-denied' ? "Envoi refusé : l'évaluation est fermée, ou cette copie a déjà été envoyée. Prévenez votre enseignant." : "Envoi impossible pour le moment. Vos réponses sont gardées sur cet appareil : vérifiez le réseau, puis recommencez."; qz.sur = 0; return; }
-    p.ev[id] = d; ls.set(evCle(p.code, id), ''); clear(); note = `${nomOuNum(p)} : réponses envoyées.`; qz = enTeam() && evReste(evSer(evZ(id))) ? { id, who: '' } : null; scrollTo(0, 0);
+    p.ev[id] = d; ls.set(evCle(p.code, id), ''); clear(); if (!enTeam()) itab = 'resultats'; note = `${nomOuNum(p)} : réponses envoyées.`; qz = enTeam() && evReste(evSer(evZ(id))) ? { id, who: '' } : null; scrollTo(0, 0);
   },
   // Ouvre ou ferme ensemble tous les questionnaires de la série
   async evouv(v) {
@@ -805,7 +805,7 @@ const qIc = () => { const D = {}; for (const z of P.quiz) for (const x of z.qs) 
 const qDraft = (x, src) => { const d = { src, dans: x ? Object.keys(src) : [qZ().id], q: x?.q || '', x: x?.x || '', p: x?.p || 1, ty: x ? evTy(x) : 'm', L: [], C: [], R: [] };
   if (x?.l) { d.C = x.c.map(t => ({ t })); d.R = x.l.map((l, i) => ({ t: l.n, i: l.i || '', k: x.ok[i] })); } else if (x) d.L = x.c.map((t, i) => ({ t, i: x.ic?.[i] || '', ok: x.ok.includes(i) })); else d.L = [{ t: '', ok: false }, { t: '', ok: false }, { t: '', ok: false }];
   return d; };
-const qNet = d => { const { o, sig, ...r } = d; return JSON.stringify(r); }, qSale = () => P.qd && qNet(P.qd) !== P.qd.o, qLibre = () => { if (!qSale()) { P.qd = null; return true; } note = "Enregistrez ou annulez d'abord la modification en cours."; return false; };
+const qNet = d => { const { o, sig, ...r } = d; return JSON.stringify(r); }, qSale = () => P.qd && qNet(P.qd) !== P.qd.o, qLibre = () => { if (!qSale()) { P.qd = null; P.qret = 0; return true; } note = "Enregistrez ou annulez d'abord la modification en cours."; return false; };
 const qOuvre = (x, src) => { P.qd = qDraft(x, src); P.qd.F = qFige(); P.qd.o = qNet(P.qd); note = ''; };
 // Brouillon → question, ou message si elle est incomplète
 function qFait(d) {
@@ -833,6 +833,8 @@ async function qRelit() {
   const M = {}; for (const x of av) (M[x.path.split('/')[1]] ??= {})[x.id] = x; for (const p of P.people) p.ev = M[p.code] || {};
   for (const g of P.groups) { const s = sc.find(y => y.id === g.pub); g.ev = s?.ev || {}; g.evq = s?.evq || {}; }
 }
+// Modification ouverte depuis la vue d'ensemble : on y revient au même endroit
+const qRetour = () => { const y = P.qret; P.qret = 0; if (y) { P.qn = P.qi = ''; setTimeout(() => scrollTo(0, y)); } };
 const qDoc = ({ id, ...z }) => z;
 async function qEcrit(Z, D = []) {   // Z : questionnaires changés ou nouveaux ; D : retirés. Tout ou rien.
   try { await db.tx([...Z.map(z => ['quiz/' + z.id, qDoc(z)]), ...D.map(z => ['quiz/' + z.id, null])]); } catch (e) { note = e.code === 'permission-denied' ? "Refusé par la base : publiez d'abord les nouvelles règles Firebase." : "Rien n'est enregistré : vérifiez le réseau, puis recommencez."; return false; }
@@ -840,11 +842,11 @@ async function qEcrit(Z, D = []) {   // Z : questionnaires changés ou nouveaux 
 }
 Object.assign(A_EVAL, {
   qser(v) { if (!qLibre()) return; P.es = v; P.qn = P.qi = P.ez = P.cop = ''; note = ''; },
-  qz(v) { if (!qLibre()) return; P.qn = v; P.qi = ''; note = ''; },
-  qi(v) { if (!qLibre()) return; P.qi = v; note = ''; if (v && innerWidth < 900) scrollTo(0, 0); },
-  async qmod() { const x = qX(); await qRelit(); if (qFige() < 2) { P.qi = x.id; qOuvre(x, qOu(x)); } },
-  async qneuf() { await qRelit(); if (qFige() || !qLibre()) return; qOuvre(null, {}); P.qi = '+'; },
-  qann() { P.qd = null; if (P.qi === '+') P.qi = ''; note = ''; },
+  qz(v) { if (!qLibre()) return; P.qn = P.qn === v && evLot().length === 2 ? '' : v; P.qi = ''; note = ''; },
+  qi(v) { if (!qLibre()) return; if (!P.qn) P.qn = qZ().id; P.qi = v; note = ''; if (v && innerWidth < 900) scrollTo(0, 0); },
+  async qmod(v) { if (v) { [P.qn, P.qi] = v.split(' '); P.qret = scrollY || 1; } const x = qX(); await qRelit(); if (qFige() < 2) { P.qi = x.id; qOuvre(x, qOu(x)); } },
+  async qneuf(v) { await qRelit(); if (qFige() || !qLibre()) return; if (v) { P.qn = v === '*' ? evLot()[0].id : v; P.qret = scrollY || 1; } qOuvre(null, {}); if (v === '*') { P.qd.dans = evLot().map(z => z.id); P.qd.o = qNet(P.qd); } P.qi = '+'; },
+  qann() { P.qd = null; if (P.qi === '+') P.qi = ''; note = ''; qRetour(); },
   qty(v) { const d = P.qd; if (d.ty === v) return; const a = d.ty;
     if (v === 'v') { d.av = d.L; d.L = ['Vrai', 'Faux'].map(t => ({ t, ok: false })); } else if (a === 'v') d.L = d.av || [{ t: '', ok: false }, { t: '', ok: false }];
     if (v === 'u') { let u = 0; for (const r of d.L) r.ok = r.ok && !u++; }
@@ -857,11 +859,11 @@ Object.assign(A_EVAL, {
     const y = qFait(d); if (typeof y === 'string') { note = y; return; }
     const Z = [];
     for (const z of evLot()) { const a = d.src[z.id], b = d.dans.includes(z.id), id = a || qId(); if (!a && !b) continue;
-      const qs = a ? b ? z.qs.map(x => x.id === a ? { id, ...y } : x) : z.qs.filter(x => x.id !== a) : [...z.qs, { id, ...y }]; if (b && z.id === qZ().id) P.qi = id; Z.push({ ...z, qs }); }
+      const qs = a ? b ? z.qs.map(x => x.id === a ? { id, ...y, ...(x.m ? { m: x.m } : {}) } : x) : z.qs.filter(x => x.id !== a) : [...z.qs, { id, ...y }]; if (b && z.id === qZ().id) P.qi = id; Z.push({ ...z, qs }); }
     if (!await qEcrit(Z)) return;
     // Correction déjà visible par des étudiants : elle suit
     if (F) for (const g of P.groups) { const M = Z.filter(z => g.ev[z.id]?.s === 2); if (M.length) { g.ev = { ...g.ev, ...Object.fromEntries(M.map(z => [z.id, { ...g.ev[z.id], qs: z.qs.map(x => evPublic(x, true)) }])) }; await db.pose('stats/' + g.pub, { ev: g.ev, name: g.name }); } }
-    P.qd = null; if (!qX() || !qZ().qs.some(x => x.id === P.qi)) P.qi = ''; note = F ? 'Question enregistrée, notes et corrections mises à jour.' : 'Question enregistrée.';
+    P.qd = null; if (!qX() || !qZ().qs.some(x => x.id === P.qi)) P.qi = ''; note = F ? 'Question enregistrée, notes et corrections mises à jour.' : 'Question enregistrée.'; qRetour();
   },
   async qsup(v) { if (!confirmed('qsup', v)) return; await qRelit(); if (qFige()) return; const z = qZ(); if (await qEcrit([{ ...z, qs: z.qs.filter(x => x.id !== v) }])) { P.qd = null; P.qi = ''; note = `Question retirée de ${z.n}.`; } },
   async qmv(v) { await qRelit(); const z = qZ(), x = qX(); if (qFige() > 1 || !x) return; const i = z.qs.indexOf(x), j = i + +v; if (j < 0 || j >= z.qs.length) return; await qPlace(i, j); P.qi = x.id; },
@@ -876,13 +878,49 @@ Object.assign(A_EVAL, {
 });
 async function qPlace(i, j) { await qRelit(); if (qFige() > 1) return; const z = qZ(), qs = [...z.qs]; qs.splice(j, 0, qs.splice(i, 1)[0]); if (await qEcrit([{ ...z, qs }])) note = ''; }
 const qIco = { h: 'M5 7h10M5 11h10', s: 'M4 4l10 10M14 4L4 14', u: 'M9 15V4M4 9l5-5 5 5', d: 'M9 3v11M4 9l5 5 5-5' }, qI = k => `<svg viewBox="0 0 18 18" aria-hidden="true"><path d="${qIco[k]}"/></svg>`;
+const qCorps = x => { const pi = id => id ? evPic(id) : '<i class="pv"></i>'; return `${x.l ? `<ul class="qas">${x.l.map((l, k) => `<li><span>${pi(l.i)}<b>${esc(l.n)}</b></span><i aria-hidden="true"></i><span>${esc(x.c[x.ok[k]])}</span></li>`).join('')}</ul>` : `<ul class="qrp">${x.c.map((c, k) => { const b = x.ok.includes(k); return `<li class="${b ? 'b' : ''}"><i aria-hidden="true">${b ? COCHE : ''}</i>${x.ic?.[k] ? evPic(x.ic[k]) : ''}<span>${esc(c)}</span>${b ? '<small>Bonne réponse</small>' : ''}</li>`; }).join('')}</ul>`}
+  ${x.x ? `<p class="qx"><b>Explication donnée avec la correction</b>${esc(x.x)}</p>` : ''}`; };
 const qLire = (x, F) => {
-  const S = qOu(x), N = evLot().filter(z => S[z.id]), T = evLot(), z = qZ(), i = z.qs.indexOf(x), pi = id => id ? evPic(id) : '<i class="pv"></i>';
+  const S = qOu(x), N = evLot().filter(z => S[z.id]), T = evLot(), z = qZ(), i = z.qs.indexOf(x);
   return `<div class="qh"><span class="qt">${QTY[evTy(x)]}</span><span>${evMax(x)} point${evMax(x) > 1 ? 's' : ''}</span>${T.length > 1 ? `<span>${N.length === T.length ? (T.length === 2 ? 'Dans les deux questionnaires' : 'Dans tous les questionnaires') : N.map(z => esc(z.n)).join(', ')}</span>` : ''}</div><h3>${esc(x.q)}</h3>
-  ${x.l ? `<ul class="qas">${x.l.map((l, k) => `<li><span>${pi(l.i)}<b>${esc(l.n)}</b></span><i aria-hidden="true"></i><span>${esc(x.c[x.ok[k]])}</span></li>`).join('')}</ul>` : `<ul class="qrp">${x.c.map((c, k) => { const b = x.ok.includes(k); return `<li class="${b ? 'b' : ''}"><i aria-hidden="true">${b ? COCHE : ''}</i>${x.ic?.[k] ? evPic(x.ic[k]) : ''}<span>${esc(c)}</span>${b ? '<small>Bonne réponse</small>' : ''}</li>`; }).join('')}</ul>`}
-  ${x.x ? `<p class="qx"><b>Explication donnée avec la correction</b>${esc(x.x)}</p>` : ''}
+  ${qCorps(x)}
   ${F > 1 ? '' : `<div class="row qb"><button class="p" data-a="qmod">${F ? 'Corriger' : 'Modifier'}</button><button data-a="qmv" data-v="-1" ${i ? '' : 'disabled'}>${qI('u')}Monter</button><button data-a="qmv" data-v="1" ${i < z.qs.length - 1 ? '' : 'disabled'}>${qI('d')}Descendre</button>${F || z.qs.length < 2 ? '' : sure(['qsup', x.id], T.length > 1 ? 'Retirer de ce questionnaire' : 'Retirer', 'Confirmer le retrait')}</div>`}${msg()}`;
 };
+// Vue d'ensemble (aucun filtre) : les questions communes une seule fois, puis celles propres à chaque questionnaire, face à face
+const qEns = () => evLot().length === 2 && !P.qn && !P.qd;
+// Mots utiles d'une question, pour rapprocher celles qui traitent du même sujet
+const qMots = t => new Set((t.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').match(/[a-z0-9]{4,}/g) || []).filter(m => !/^(quel|quelle|quels|quelles|sont|dans|pour|avec|dune|plus|leur|leurs|tous|faut|elle|cette|physique|condition|participants?)$/.test(m)).map(m => m.slice(0, 7)));
+const qProche = (a, b) => { const j = (x, y) => { let n = 0; for (const m of x) if (y.has(m)) n++; return n / (x.size + y.size - n || 1); }, c = x => qMots([...x.c, ...(x.l || []).map(l => l.n)].join(' ')); return 2 * j(qMots(a.q), qMots(b.q)) + j(c(a), c(b)) + (evTy(a) === evTy(b) ? .01 : 0); };
+function qRange() {
+  const [A, B] = evLot(), com = [], pa = new Set(), pb = new Set(), R = [];
+  for (const x of A.qs) { const y = B.qs.find(y => !pb.has(y) && qSig(y) === qSig(x)); if (y) { com.push(x); pa.add(x); pb.add(y); } }
+  let a = A.qs.filter(x => !pa.has(x)), b = B.qs.filter(x => !pb.has(x));
+  const lie = (x, y) => { R.push([x, y]); a = a.filter(z => z !== x); b = b.filter(z => z !== y); };
+  for (const x of [...a]) { const y = x.m && x.m !== '-' && b.find(y => y.m === x.m); if (y) lie(x, y); }   // m : rapprochement choisi par l'enseignant ; « - » : aucun
+  const L = a.filter(x => x.m !== '-').flatMap(x => b.filter(y => y.m !== '-').map(y => [qProche(x, y), x, y])).filter(l => l[0] > .12).sort((x, y) => y[0] - x[0]);
+  for (const [, x, y] of L) if (a.includes(x) && b.includes(y)) lie(x, y);
+  return { A, B, com, R: [...R.sort((x, y) => A.qs.indexOf(x[0]) - A.qs.indexOf(y[0])), ...a.map(x => [x, null]), ...b.map(y => [null, y])] };
+}
+const qNum = z => esc(z.n.startsWith(evSer(z) + ' ') ? z.n.slice(evSer(z).length + 1) : z.n);
+const qVueEns = F => {
+  const { A, B, com, R } = qRange(), O = P.qo || {}, tout = [...com, ...R.map(r => r[0] || r[1])].every(x => O[x.id]);
+  const cell = (x, z, ouv, duo) => !x ? '<div class="qc vide"><p>Pas de question en face</p></div>' : `<div class="qc"><button class="qct" data-a="qpl" data-v="${esc(ouv.id)}" aria-expanded="${!!O[ouv.id]}"><span class="qno">${z ? qNum(z) : '1 et 2'}</span><span><b>${esc(x.q)}</b><small>${QTY[evTy(x)]}, ${evMax(x)} point${evMax(x) > 1 ? 's' : ''}</small></span></button>${O[ouv.id] ? `<div class="qcd">${qCorps(x)}<div class="row">${F > 1 ? '' : `<button data-a="qmod" data-v="${esc((z || A).id)} ${esc(x.id)}">${F ? 'Corriger' : 'Modifier'}</button>`}${duo ? duo : ''}</div></div>` : ''}</div>`;
+  const face = (x, y) => `<label class="qf2">En face<select data-qface="${esc(x.id)}" aria-label="Question en face">${opt([['-', 'Aucune question'], ...B.qs.filter(q => R.some(r => r[1] === q)).map(q => [q.id, q.q])], y?.id || '-')}</select></label>`;
+  const aj = (v, l) => F ? '' : `<button data-a="qneuf" data-v="${esc(v)}">${l}</button>`;
+  return `<div class="qens"><div class="qh2"><h3>Questions communes <small>${com.length}</small></h3><button data-a="qpl" data-v="*">${tout ? 'Masquer les réponses' : 'Afficher toutes les réponses'}</button></div>
+  ${com.length ? `<div class="qcom">${com.map(x => cell(x, null, x)).join('')}</div>` : '<p>Aucune question commune.</p>'}${aj('*', 'Ajouter une question commune')}
+  <div class="qh2"><h3>Questions spécifiques</h3></div><div class="qduo tete">${[A, B].map((z, i) => `<h4><span class="qno">${qNum(z)}</span>Questionnaire ${qNum(z)}<small>${R.filter(r => r[i]).length} spécifiques</small></h4>`).join('')}</div>
+  ${R.map(([x, y]) => `<div class="qduo">${cell(x, A, x || y, x && face(x, y))}${cell(y, B, x || y)}</div>`).join('')}
+  <div class="qduo">${[A, B].map(z => `<div>${aj(z.id, `Ajouter au questionnaire ${qNum(z)}`)}</div>`).join('')}</div>${msg()}</div>`;
+};
+Object.assign(A_EVAL, {
+  qpl(v) { const O = P.qo ||= {}; note = ''; if (v !== '*') { O[v] = !O[v]; return; } const { com, R } = qRange(), I = [...com, ...R.map(r => r[0] || r[1])].map(x => x.id), t = I.every(i => O[i]); P.qo = t ? {} : Object.fromEntries(I.map(i => [i, 1])); },
+  async qface(a, b) {   // rapprochement choisi : même repère m sur les deux questions, retiré de leurs anciennes voisines
+    await qRelit(); const { A, B, R } = qRange(), x = A.qs.find(q => q.id === a), y = B.qs.find(q => q.id === b), m = y ? qId() : '-', anc = R.find(r => r[0] === x)?.[1], K = new Map([[x, m]]); if (y) K.set(y, m); else if (anc) K.set(anc, '-');
+    const pose = z => ({ ...z, qs: z.qs.map(q => K.has(q) ? { ...q, m: K.get(q) } : q) }); if (await qEcrit([pose(A), pose(B)])) note = ''; if (y) P.qo = { ...P.qo, [x.id]: 1 };
+  }
+});
+document.addEventListener('change', e => { const a = e.target.dataset?.qface, b = e.target.value; if (a) setTimeout(() => act(() => A_EVAL.qface(a, b))); });
 const qForm = F => {
   const d = P.qd, T = evLot(), fx = F ? 'disabled' : '', ta = (id, k, t, l) => `<textarea rows="1" id="${id}" data-qe="${k}" aria-label="${l}" placeholder="${l}">${esc(t)}</textarea>`, sup = (k, i, n, min) => F || n <= min ? '' : `<button class="ic" data-a="qmoins" data-v="${k}${i}" aria-label="Retirer">${qI('s')}</button>`;
   const ch = `<fieldset><legend>${d.ty === 'm' ? 'Réponses : cochez toutes les bonnes' : 'Réponses : choisissez la bonne'}</legend>${d.L.map((r, i) => `<div class="ql1 ${r.ok ? 'b' : ''}"><input type="${d.ty === 'm' ? 'checkbox' : 'radio'}" name="qok" id="qo${i}" data-qe="o${i}" aria-label="Bonne réponse" ${r.ok ? 'checked' : ''}>${d.ty === 'v' ? `<b>${r.t}</b>` : ta('qL' + i, 'L' + i, r.t, `Réponse ${i + 1}`) + sup('L', i, d.L.length, 2)}</div>`).join('')}${d.ty === 'v' || F ? '' : '<button data-a="qplus" data-v="L">Ajouter une réponse</button>'}</fieldset>`;
@@ -900,11 +938,11 @@ const qVue = () => {
     : F ? `<div class="qv"><p><b>${n} copie${n > 1 ? 's' : ''} déjà reçue${n > 1 ? 's' : ''}.</b> Vous pouvez corriger un texte, une bonne réponse ou les points : les notes sont recalculées. Pour changer le reste, créez une nouvelle version : les copies reçues gardent la leur.</p><button data-a="qdup">Créer une nouvelle version</button></div>` : '';
   return `<div class="qtop"><div><h2>${esc(v)}</h2><p>${Z.length > 1 ? `${Z.length} questionnaires, répartis entre les membres de chaque Team.` : 'Un seul questionnaire, le même pour tous.'}</p></div>${F > 1 ? '' : `<button data-a="qouv">Ouvrir à un groupe</button>`}</div>
   ${S.length > 1 ? `<div class="pop" role="group" aria-label="Évaluation">${S.map(y => `<button data-a="qser" data-v="${esc(y)}" aria-pressed="${y === v}">${esc(y)}</button>`).join('')}</div>` : ''}${info}
-  <div class="qed ${P.qi ? 'sel' : ''}"><div class="qg"><div class="pop" role="group" aria-label="Questionnaire">${Z.map(y => `<button data-a="qz" data-v="${esc(y.id)}" aria-pressed="${y === z}">${Z.length > 1 && y.n.startsWith(v + ' ') ? 'Questionnaire ' + esc(y.n.slice(v.length + 1)) : esc(y.n)}<small>${y.qs.length}</small></button>`).join('')}${F || Z.length > 1 ? '' : '<button class="plus" data-a="qaj" aria-label="Ajouter un questionnaire" title="Ajouter un questionnaire">+</button>'}</div>
-  <ol class="qli">${z.qs.map((y, k) => `<li data-k="${k}"><button data-a="qi" data-v="${esc(y.id)}" aria-pressed="${y === x}"><b>${k + 1}</b><span>${esc(y.q)}<small>${QTY[evTy(y)]}${Z.length > 1 && Object.keys(qOu(y)).length > 1 ? `<em>Commune</em>` : ''}</small></span></button>${F > 1 || z.qs.length < 2 ? '' : `<i class="qp" title="Glisser pour changer l'ordre" aria-hidden="true">${qI('h')}</i>`}</li>`).join('')}</ol>
+  ${qEns() ? '' : `<div class="qed ${P.qi ? 'sel' : ''}"><div class="qg">`}<div class="pop qfil" role="group" aria-label="Questionnaire">${Z.length === 2 ? `<button data-a="qz" data-v="" aria-pressed="${qEns()}">Les deux</button>` : ''}${Z.map(y => `<button data-a="qz" data-v="${esc(y.id)}" aria-pressed="${!qEns() && y === z}">${Z.length > 1 && y.n.startsWith(v + ' ') ? 'Questionnaire ' + esc(y.n.slice(v.length + 1)) : esc(y.n)}<small>${y.qs.length}</small></button>`).join('')}${F || Z.length > 1 ? '' : '<button class="plus" data-a="qaj" aria-label="Ajouter un questionnaire" title="Ajouter un questionnaire">+</button>'}</div>
+  ${qEns() ? qVueEns(F) : `<ol class="qli">${z.qs.map((y, k) => `<li data-k="${k}"><button data-a="qi" data-v="${esc(y.id)}" aria-pressed="${y === x}"><b>${k + 1}</b><span>${esc(y.q)}<small>${QTY[evTy(y)]}${Z.length > 1 && Object.keys(qOu(y)).length > 1 ? `<em>Commune</em>` : ''}</small></span></button>${F > 1 || z.qs.length < 2 ? '' : `<i class="qp" title="Glisser pour changer l'ordre" aria-hidden="true">${qI('h')}</i>`}</li>`).join('')}</ol>
   ${F ? '' : `<button class="qaj" data-a="qneuf">Ajouter une question</button>`}<p class="mu2">Cet ordre sert à la correction et aux résultats. Pendant l'évaluation, il est mélangé pour chaque étudiant.</p>
   ${F ? '' : `<p>${sure(['qrz', z.id], `Retirer ${esc(z.n)}`, 'Confirmer le retrait')}</p>`}</div>
-  <div class="qd"><button class="ret" data-a="${P.qd ? 'qann' : 'qi'}" data-v="">‹ Toutes les questions</button>${P.qd ? qForm(F) : x ? qLire(x, F) : `<p>Ce questionnaire n'a pas encore de question.</p>${msg()}`}</div></div>`;
+  <div class="qd"><button class="ret" data-a="${P.qd ? 'qann' : 'qi'}" data-v="">‹ Toutes les questions</button>${P.qd ? qForm(F) : x ? qLire(x, F) : `<p>Ce questionnaire n'a pas encore de question.</p>${msg()}`}</div></div>`}`;
 };
 const qHaut = e => { e.style.height = 'auto'; e.style.height = e.scrollHeight + 2 + 'px'; }, qHauts = () => { document.querySelectorAll('.qd textarea').forEach(qHaut); const q = document.querySelector('.qd'); if (q) q.style.top = Math.min(110, innerHeight - q.offsetHeight - 16) + 'px'; };   // panneau plus haut que l'écran : il défile jusqu'en bas
 addEventListener('resize', qHauts);
@@ -987,7 +1025,7 @@ const ptabs = () => [['tests', 'Tests'], ['resultats', 'Résultats'], ['question
 const V = {
   individuel() {
     if (!me) return gate('mon espace', 'c');
-    return `${bandeau()}<nav class="sub four n5" aria-label="Rubriques">${[['profil', 'Profil'], ['tests', 'Tests'], ['resultats', 'Résultats'], ['bilan', 'Bilan'], ['records', 'Records']].map(([k, l]) => `<button data-a="itab" data-v="${k}" aria-pressed="${itab === k}">${l}</button>`).join('')}</nav>${itab === 'profil' || itab === 'records' ? '' : evCarte()}${tests.length || itab === 'profil' ? IV[itab]() : '<section><p>Votre enseignant n\'a pas encore préparé les tests.</p></section>'}`;
+    return `${bandeau()}<nav class="sub four n5" aria-label="Rubriques">${[['profil', 'Profil'], ['tests', 'Tests'], ['resultats', 'Résultats'], ['bilan', 'Bilan'], ['records', 'Records']].map(([k, l]) => `<button data-a="itab" data-v="${k}" aria-pressed="${itab === k}">${l}</button>`).join('')}</nav>${evCarte()}${tests.length || itab === 'profil' ? IV[itab]() : '<section><p>Votre enseignant n\'a pas encore préparé les tests.</p></section>'}`;
   },
   team() {
     if (!team) return vi ? viView() : gate("l'espace Team", 't');
