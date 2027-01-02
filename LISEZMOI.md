@@ -20,7 +20,7 @@ Même principe que STAPS Polar : des pages sur GitHub Pages et une base Firebase
 3. Settings > Pages : Source « Deploy from a branch », branche `main`, dossier `/ (root)`, puis Save. Attendre une à deux minutes.
 4. Console Firebase > Authentication > Paramètres > Domaines autorisés : ajouter `lebui-prog.github.io`.
 5. Ouvrir `https://lebui-prog.github.io/StapsFit/prof.html` et se connecter avec le compte enseignant. Si la page indique que le compte n'est pas déclaré enseignant, elle affiche l'identifiant à donner au document de la collection `teachers` dans Firestore.
-6. Tests > « Créer les huit tests de départ », puis Membres > « Créer le groupe ».
+6. Tests > « Créer les tests de départ », puis Membres > « Créer le groupe ».
 7. Base de données > Importer : choisir `base-l3-2025-anonyme.csv`. Ne pas déposer ce fichier sur GitHub.
 
 ## Repartir d'un autre projet Firebase
@@ -37,6 +37,8 @@ L'enseignant peut saisir les noms et prénoms dans Membres. Ils sont rangés à 
 ## Barèmes et records
 
 Le bilan propose deux populations. « Population générale » : Ortega et al. (2023), FitBack, 18 ans, reprise par l'ONAPS (navette, saut, handgrip) ; Tomkinson et al. (2018), Eurofit, 17 ans (souplesse, reprise par l'ONAPS, et flamant) ; Davis et al. (2000) (sprint 30 m). Sources retrouvées par correspondance des valeurs. « Population STAPS » : Grille d'interprétation des résultats Staps de Reims, barème provisoire calculé sur la base L3 2025 en cinq parts à peu près égales (fichier `reference.js`), modifiable dans Prof > Tests.
+
+Assis-debout et marche de 6 minutes (batterie « ONAPS adulte ») : une seule grille, fournie par l'enseignant, dont la source n'est pas retrouvée. Base déjà en service : Prof > Tests > « Ajouter l'assis-debout et la marche de 6 minutes ».
 
 La fiche des seuils (Prof > Tests > « Seuils des niveaux ») s'affiche et s'imprime en A4, avec la source sous chaque tableau. Si un seuil est modifié, elle indique « Seuils saisis par l'enseignant » à la place de la source.
 

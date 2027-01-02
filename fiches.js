@@ -32,7 +32,17 @@ window.CP_FICHES = {
     roles: 'Rotation : flamant, puis assistant position, puis chronomètre.',
     cons: "• Sans chaussures, placez un pied sur la poutre, une main en appui sur l'assistant de position, et saisissez votre pied avec la main : c'est la position « flamant ».\n• Le chronomètre démarre lorsque vous lâchez l'assistant de position.",
     stop: "À chaque perte d'équilibre (pied qui touche le sol ou main qui laisse échapper le pied), le chronomètre est arrêté.",
-    rem: "Le chronomètre reprend après remise en position « flamant »." }
+    rem: "Le chronomètre reprend après remise en position « flamant »." },
+  tm6: { tr: 1, but: 'Parcourir en marchant la plus grande distance possible en 6 minutes.',
+    roles: "• Athlète : marche 6 minutes à vitesse régulière.\n• Opérateur Consignes : lit les consignes, annonce le temps écoulé et le temps restant, surveille l'apparition de signes anormaux.\n• Opérateur Mesure : chronomètre, compte les allers-retours complets et relève la position à la fin avec la tablette.",
+    cons: "• Marchez pendant 6 minutes en allers-retours entre les deux plots, espacés de 30 mètres.\n• Marchez à une vitesse régulière, qui vous permet de parcourir la plus grande distance possible.\n• Passez derrière les plots sans vous arrêter, puis repartez en ligne droite.\n• Vous pouvez ralentir, et même vous arrêter si nécessaire, mais il est préférable de continuer à marcher, même lentement.\n• Au signal de fin, arrêtez-vous et restez sur place.",
+    stop: "• Arrêt immédiat en cas de douleur à la poitrine, d'étourdissements, de palpitations ou d'essoufflement anormal.\n• Distance = allers-retours complets (60 m chacun) + mètres parcourus depuis le dernier passage au plot de départ.",
+    rem: "Repos assis de 5 minutes avant le test. Un seul participant à la fois, sans encouragement. Fréquence cardiaque et saturation : au repos, à la fin, puis 1 et 2 minutes après. Perception de l'effort (Borg, 1 à 10) : à la fin." },
+  ass: { tr: 1, u: 'levers', but: 'Réaliser le plus grand nombre de levers possible en 30 secondes.',
+    roles: "• Athlète : se lève et se rassoit le plus de fois possible en 30 secondes.\n• Opérateur Consignes : lit les consignes, donne le signal et vérifie que les bras restent croisés.\n• Opérateur Mesure : chronomètre 30 secondes et compte les levers corrects avec la tablette.",
+    cons: "• Asseyez-vous au milieu de la chaise, le dos droit, les pieds à plat sur le sol.\n• Croisez les bras au niveau des poignets, mains posées sur la poitrine pendant toute la durée du test.\n• Au signal, levez-vous, redressé et genoux tendus, puis rasseyez-vous dans la position initiale.\n• Réalisez le maximum de levers pendant 30 secondes.",
+    stop: "• Seuls les levers réalisés correctement comptent : bras croisés au niveau des poignets, mains sur la poitrine.\n• Si plus d'un demi-lever est réalisé à la trentième seconde, il est comptabilisé.",
+    rem: "Chaise avec dossier, sans accoudoirs, contre un mur ou maintenue immobile. Ne donner aucun encouragement. Arrêter le test en cas de douleur, notamment à la poitrine." }
 };
 // 3/4 de terrain : mêmes consignes que le sprint 30 mètres, sur 22 mètres (demande de l'enseignant)
 window.CP_FICHES.terrain = { cons: window.CP_FICHES.v30.cons, src: 'Consignes du sprint 30 mètres, sur 22 mètres' };

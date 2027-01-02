@@ -12,10 +12,11 @@ const T = (n, u, dec, low, tr, rank) => ({ n, u, dec, low, tr, rank, mat: '', pl
 const TESTS = {
   nav: T('Test navette', 'paliers', 0, false, 1, 1), saut: T('Saut en longueur', 'cm', 0, false, 2, 2), grip: T('Handgrip', 'kg', 1, false, 2, 3),
   smbt: T('Lancer de médecine-ball assis (SMBT)', 'm', 1, false, 2, 4), v30: T('Sprint 30 mètres', 's', 2, true, 2, 5), terrain: T('Sprint 3/4 de terrain', 's', 2, true, 2, 6),
-  sit: T('Sit and reach', 'cm', 1, false, 2, 7), fla: T('Équilibre flamant sur poutre', 'pertes', 0, true, 1, 8)
+  sit: T('Sit and reach', 'cm', 1, false, 2, 7), fla: T('Équilibre flamant sur poutre', 'pertes', 0, true, 1, 8), ass: T('Assis-debout', 'levers', 0, false, 1, 9), tm6: T('Marche de 6 minutes', 'm', 0, false, 1, 10)
 };
 // Les six qualités du bilan individuel, dans l'ordre du modèle, et le test qui les mesure
 const DOMS = ['Endurance', 'Force Inf', 'Force Sup', 'Vitesse', 'Souplesse', 'Équilibre'];
+for (const id of ['ass', 'tm6']) TESTS[id].lv = window.CP_LEVELS?.[id] || null;
 for (const [id, dom, short] of [['nav', 0, 'Navette'], ['saut', 1, 'Saut'], ['grip', 2, 'Handgrip'], ['v30', 3, 'Sprint 30'], ['sit', 4, 'Sit and reach'], ['fla', 5, 'Flamant']]) Object.assign(TESTS[id], { dom: DOMS[dom], short, lv: window.CP_LEVELS?.[id] || null });
 for (const [id, f] of Object.entries(window.CP_FICHES || {})) Object.assign(TESTS[id], { src: 'Fiche de poste, UFR STAPS Reims' }, f);
 // Trois records fictifs à vérifier par l'enseignant : or, argent, bronze
@@ -33,7 +34,7 @@ function seed() {
     const c = 'DemoParticipant' + (i + 1); codes.push(c);
     m['profiles/' + c] = { num: i + 1, group: 'g1', pub: 'demoStats', age: AGES[1], sex: i % 2 ? 'F' : 'H', consent: i !== 5, active: true };
     Object.keys(TESTS).forEach((t, j) => { if (i ? i > 5 && j > 4 : !(t in mine)) return;
-      const v = i ? +R[t][i % 2 ? 'F' : 'H'].q[(k * (j + 2)) % 19].toFixed(TESTS[t].dec) : mine[t], at = Date.now() - 36e5;
+      const v = i ? t === 'tm6' ? 480 + (k * 37) % 190 : t === 'ass' ? 18 + (k * 5) % 14 : +R[t][i % 2 ? 'F' : 'H'].q[(k * (j + 2)) % 19].toFixed(TESTS[t].dec) : mine[t], at = Date.now() - 36e5;
       m[`profiles/${c}/results/${t}-1`] = { test: t, v, ok: !(i === 2 && j === 1), at, by: 'team', ...(AVOIR.includes(`profiles/${c}/results/${t}-1`) ? {} : { val: 1 }) }; });
   });
   m['teams/a'] = { name: 'Team A', group: 'g1', members: codes.slice(0, 4), key: DEMO.team };
@@ -53,7 +54,7 @@ function seedNoms(m) {
   m['groups/g2'] = { name: 'Groupe 2', pub: 'demoStats2', at: 2, an: an - 1 };
   B.forEach((n, i) => {
     const c = 'DemoAncien' + (i + 1), s = i % 2 ? 'F' : 'H'; m['profiles/' + c] = { num: i + 1, group: 'g2', pub: 'demoStats2', age: AGES[1], sex: s, consent: true, active: true, ident: `G2${s === 'F' ? 'F' : 'G'}${an - 1}E${(i >> 1) + 1}` }; if (n) m['names/' + c] = { prenom: n.split(' ')[0], nom: n.split(' ')[1], aff: i !== 3 };
-    Object.keys(TESTS).forEach((t, j) => { m[`profiles/${c}/results/${t}-1`] = { test: t, v: +R[t][s].q[(i * 5 + j * 7 + 3) % 19].toFixed(TESTS[t].dec), ok: true, at: Date.UTC(an - 1, 9, 14 + i, 9), by: 'team', val: 1 }; });
+    Object.keys(TESTS).forEach((t, j) => { m[`profiles/${c}/results/${t}-1`] = { test: t, v: t === 'tm6' ? 470 + (i * 41) % 190 : t === 'ass' ? 17 + (i * 5) % 14 : +R[t][s].q[(i * 5 + j * 7 + 3) % 19].toFixed(TESTS[t].dec), ok: true, at: Date.UTC(an - 1, 9, 14 + i, 9), by: 'team', val: 1 }; });
   });
 }
 
@@ -92,7 +93,11 @@ const opt = (a, v) => a.map(x => { const [k, l] = Array.isArray(x) ? x : [x, x |
 // ---- chargement ----
 // Ordre des tests : d'abord ceux qui ont un barème (population générale), puis leur rang
 const sansBar = t => +!Object.values(t.lv || {}).some(L => L.some(h => h.s != null));
-const loadTests = async () => { tests = (await db.list('tests')).sort((a, b) => sansBar(a) - sansBar(b) || a.rank - b.rank); for (const t of tests) { t.lvs ??= window.CP_LEVELS_STAPS?.[t.id]; if (t.id === 'sit' && t.lv?.H?.[2]?.s === 9.2) t.lv.H[2].s = 9.8; if (t.id === 'terrain' && !net(t.cons)) { t.cons = TESTS.terrain.cons; t.src ||= TESTS.terrain.src; } if (t.id === 'smbt' && !net(t.place)) t.place = TESTS[t.id].place; for (const k of ['cons', 'stop', 'place']) if (t.id === 'nav' && t[k] === window.CP_ANCIEN?.[k]) t[k] = TESTS.nav[k]; } if (!tests.some(t => t.id === cur)) cur = tests[0]?.id || ''; };
+// Batterie « ONAPS adulte » : ces deux tests seulement (décision du 02/01/2027), tout le reste est dans STAPS Fit. Une seule grille, quelle que soit la population choisie.
+const ONA = ['ass', 'tm6'], ona = t => ONA.includes(t.id), popDe = t => ona(t) ? 'lv' : pop;
+const utiles = vu => tests.filter(t => !ona(t) || vu(t));   // Décomptes : un test ONAPS ne compte que s'il a été passé
+const parBat = f => [[tests.filter(t => !ona(t)), ''], [tests.filter(ona), 'ONAPS adulte']].filter(x => x[0].length).map(([L, n]) => f(L, n)).join('');
+const loadTests = async () => { tests = (await db.list('tests')).sort((a, b) => ona(a) - ona(b) || sansBar(a) - sansBar(b) || a.rank - b.rank); for (const t of tests) { t.lvs ??= window.CP_LEVELS_STAPS?.[t.id]; if (t.id === 'sit' && t.lv?.H?.[2]?.s === 9.2) t.lv.H[2].s = 9.8; if (t.id === 'terrain' && !net(t.cons)) { t.cons = TESTS.terrain.cons; t.src ||= TESTS.terrain.src; } if (t.id === 'smbt' && !net(t.place)) t.place = TESTS[t.id].place; for (const k of ['cons', 'stop', 'place']) if (t.id === 'nav' && t[k] === window.CP_ANCIEN?.[k]) t[k] = TESTS.nav[k]; } if (!tests.some(t => t.id === cur)) cur = tests[0]?.id || ''; };
 const loadPerson = async c => { const p = await db.get('profiles/' + c); if (!p || !p.active) return null; p.code = c; [p.res, p.id, p.ev] = await Promise.all([db.list(`profiles/${c}/results`), db.get('names/' + c).catch(() => null), db.list(`profiles/${c}/eval`).then(L => Object.fromEntries(L.map(x => [x.id, x]))).catch(() => ({}))]); return p; };
 async function loadMe(c) { me = await loadPerson(c); stats = me ? await db.get('stats/' + me.pub).catch(() => null) : null; if (me && !me.sex) itab = 'profil'; suivreSeance('individuel', me?.pub); }
 async function loadTeam(k) { team = await db.get('teamAccess/' + k); if (team) team.key = k; mates = team ? (await Promise.all(team.members.map(c => loadPerson(c).catch(() => null)))).filter(Boolean).sort((a, b) => a.num - b.num) : []; tstats = mates[0] ? await db.get('stats/' + mates[0].pub).catch(() => null) : null; suivreSeance('team', mates[0]?.pub); suivreAcces(k); }
@@ -322,7 +327,7 @@ function compute(t, raw) {
   const v = raw.map(x => (x ?? '').trim() ? num(x) : undefined), f = v.filter(x => x !== undefined);
   if (!f.length) return { empty: true, err: 'Entrez au moins un essai, en chiffres.' };
   if (f.includes(null)) return { err: 'Entrez les essais en chiffres.' };
-  if ((t.id === 'nav' || t.mode === 'loss') && f.some(x => x < 0 || !Number.isInteger(x))) return { err: 'Entrez un nombre entier.' };
+  if ((t.id === 'nav' || t.id === 'ass' || t.id === 'tm6' || t.mode === 'loss') && f.some(x => x < 0 || !Number.isInteger(x))) return { err: 'Entrez un nombre entier.' };
   if (t.mode === 'hands') { const d = [v[0], v[2]].filter(x => x !== undefined), n = [v[1], v[3]].filter(x => x !== undefined); if (!d.length || !n.length) return { err: 'Il faut au moins un essai de chaque main.' }; return { v: +((Math.max(...d) + Math.max(...n)) / 2).toFixed(2), tries: v.map(x => x ?? null) }; }
   return { v: t.low ? Math.min(...f) : Math.max(...f), tries: v.map(x => x ?? null) };
 }
@@ -404,7 +409,9 @@ const MES = {   // min et max : échelle affichée ; bas et lim : mesures accept
   v30: { min: 3.5, max: 6, bas: 2, lim: 30, base: 5, pas: .01, rep: [5.5, 5, 4.5, 4], ech: seconde, larg: 4, vue: 'course', fixe: true, chrono: true, dist: 30, qui: 'Qui court ?', ok: 'Valider le temps', nul: 'Course nulle', vide: 'Aucune course valable', avant: 'Démarrez au passage de la 1re porte, ou entrez le temps.' },
   terrain: { min: 3, max: 5, bas: 1, lim: 60, base: 4, pas: .01, rep: [4.5, 4, 3.5], ech: seconde, larg: 4, vue: 'course', fixe: true, chrono: true, qui: 'Qui court ?', ok: 'Valider le temps', nul: 'Course nulle', vide: 'Aucune course valable', avant: 'Lancez le chrono, ou entrez le temps.' },
   sit: { min: -30, max: 40, bas: -60, lim: 60, base: 0, pas: .5, rep: [-20, 0, 20], ech: centi, larg: 4.2, vue: 'boite', signe: true, qui: "Qui s'étire ?", ok: "Valider l'essai", nul: 'Essai nul', vide: 'Aucun essai valable', tenir: ['Tenez !', 'Relâchez'] },
-  fla: { min: 0, max: 20, rep: [15, 10, 5], ech: String, vue: 'equi', fixe: true, qui: 'Qui passe ?', vide: '' }
+  fla: { min: 0, max: 20, rep: [15, 10, 5], ech: String, vue: 'equi', fixe: true, qui: 'Qui passe ?', vide: '' },
+  tm6: { min: 0, max: 900, rep: [200, 400, 600, 800], ech: metre, vue: 'marche', fixe: true, duree: 360, qui: 'Qui marche ?', vide: '' },
+  ass: { min: 0, max: 50, rep: [10, 20, 30, 40], ech: String, vue: 'leve', fixe: true, duree: 30, qui: 'Qui passe ?', vide: '' }
 };
 let ess = null;   // { id, who, t : essais, v : mesure en cours, rid : résultat déjà enregistré pour ce passage, t0 : chrono lancé, el et n : flamant }
 let essTick = 0;
@@ -430,7 +437,7 @@ const gens = p => p.sex === 'F' ? 'femmes' : 'hommes';
 const recGen = (p, t) => affRec() && p.sex ? best(t, ((view() === 'team' ? tstats : stats)?.rec || []).filter(x => x.t === t.id && x.s === p.sex).map(x => x.v)) : null;
 const recTxt = (p, t) => { const g = recGen(p, t); return !affRec() || !p.sex ? '' : g === null ? `Pas encore de record ${gens(p)}.` : `Record ${gens(p)} : ${mes(g, t)}`; };
 const affView = () => `<section class="narrow affs"><h2>Pendant les mesures</h2><p>Choisissez ce qui s'affiche quand vous passez un test.</p><div class="ag">${AFFS.map(([k, l]) => { const S = k === 'seuils' || k === 'tout', R = k === 'records' || k === 'tout'; return `<button data-a="affi" data-v="${k}" aria-pressed="${aff() === k}"><svg viewBox="0 0 100 34" aria-hidden="true">${(S ? [0, 40, 52, 62, 70, 100].slice(0, 5).map((x, i, A) => `<rect class="n${i + 1}" x="${x}" y="18" width="${(A[i + 1] ?? 100) - x}" height="12"/>`).join('') : '<rect class="n1" x="0" y="18" width="100" height="12"/>') + (R ? '<path class="r" d="M84 3v15"/>' : '')}</svg><span>${l}</span></button>`; }).join('')}</div><p class="ap">${{ rien: 'La jauge de saisie seule, sans niveaux, ni record, ni ma performance.', seuils: 'Les cinq niveaux du barème et ma performance.', records: 'Le record du test pour le genre du participant, sans nom, et ma performance.', tout: 'Les cinq niveaux, le record du test pour le genre du participant, sans nom, et ma performance.' }[aff()]}</p></section>`;
-const seuils = (p, t) => { if (aff() === 'rien' || aff() === 'records') return null;  const a = (t[pop]?.[p.sex] || []).map(h => h.s); return a.length === 4 && a.every(x => x != null) ? a : null; };
+const seuils = (p, t) => { if (aff() === 'rien' || aff() === 'records') return null;  const a = (t[popDe(t)]?.[p.sex] || []).map(h => h.s); return a.length === 4 && a.every(x => x != null) ? a : null; };
 const niveau = (t, s, v) => 1 + s.filter(x => v === x || mieux(t, v, x)).length;
 const enCours = v => { const i = ess.t.indexOf(null); return ess.t.map((x, j) => j === i ? v : x); };
 function essMsg() {
@@ -487,16 +494,18 @@ const essTop = () => `<div class="lt">${pic(test(ess.id))}<b>${esc(nomOuNum(jump
 function essView() {
   const t = test(ess.id), p = jumper(), C = MES[ess.id], i = ess.t.indexOf(null), b = score(t, ess.t), H = t.mode === 'hands', M2 = H ? mains(t, ess.t) : [b, b], s = seuils(p, t), rec = essRec(p, t), un = t.tr === 1;
   if (C.vue === 'equi' && i >= 0) return equiView(t, s);
+  if (C.vue === 'leve' && i >= 0) return leveView(t, s);
+  if (C.vue === 'marche' && i >= 0) return marcheView(t, s);
   const top = essTop() + (un ? '' : `<div class="es">${ess.t.map((x, j) => `<div class="${j === i ? 'now' : ''} ${typeof x === 'number' && x === M2[j % 2] ? 'top' : ''}"><small>${C.noms?.[j] || `Essai ${j + 1}`}</small><b>${j === i ? '…' : x === null ? '–' : x === 'N' ? 'Nul' : virg(x)}</b></div>`).join('')}</div>`);
   if (i < 0) return `<div class="live fin">${top}<div class="mr"><div class="big">${b !== null ? `${fmt(b, t).replace('-', '−')} <small>${esc(unit(t, b))}</small>` : C.vide}</div>${b !== null ? `<p>${H ? 'Moyenne des deux mains' : un ? 'Résultat' : 'Meilleur essai'}${s ? `, niveau ${niveau(t, s, b)} sur 5` : ''}</p>` : ''}${b !== null && rec !== null && aff() !== 'rien' ? `<p class="rec">${mieux(t, b, rec) ? `Record personnel battu de ${mes(Math.abs(+(b - rec).toFixed(2)), t)} !` : `Record personnel : ${mes(rec, t)}`}</p>` : ''}</div><div id="pi" class="pi fixe">${dessin(null)}</div>
-<button class="p go" data-a="equit">${view() === 'team' ? 'Participant suivant' : 'Terminer'}</button>${C.vue === 'equi' ? `<div class="q"><button data-a="eqfix" data-v="-1" ${b ? '' : 'disabled'}>− 1 perte</button><button data-a="eqfix" data-v="1">+ 1 perte</button><button data-a="eredo">Refaire</button></div>` : '<div class="q duo2"><button data-a="eundo">Corriger le dernier essai</button><button data-a="eredo">Refaire le test</button></div>'}${msg()}</div>`;
+<button class="p go" data-a="equit">${view() === 'team' ? 'Participant suivant' : 'Terminer'}</button>${C.vue === 'marche' ? `<div class="q"><button data-a="eqfix" data-v="-1">− 1 m</button><button data-a="eqfix" data-v="1">+ 1 m</button><button data-a="eredo">Refaire</button></div>` : C.vue === 'leve' ? `<p class="rec">À la trentième seconde, plus d'un demi-lever compte pour un lever.</p><div class="q"><button data-a="eqfix" data-v="-1" ${b ? '' : 'disabled'}>− 1 lever</button><button data-a="eqfix" data-v="1">+ 1 lever</button><button data-a="eredo">Refaire</button></div>` : C.vue === 'equi' ? `<div class="q"><button data-a="eqfix" data-v="-1" ${b ? '' : 'disabled'}>− 1 perte</button><button data-a="eqfix" data-v="1">+ 1 perte</button><button data-a="eredo">Refaire</button></div>` : '<div class="q duo2"><button data-a="eundo">Corriger le dernier essai</button><button data-a="eredo">Refaire le test</button></div>'}${msg()}</div>`;
   const plus = `${C.tenir ? '<button data-a="etenir" id="srr">Chrono 3 s</button>' : ''}${C.signe ? '<button data-a="esign" aria-label="Changer le signe">+ / −</button>' : ''}`;
   return `<div class="live">${top}<div class="pv mv"><button data-a="eadj" data-v="-1" aria-label="Un peu moins">−</button><label><input id="ev" inputmode="decimal" autocomplete="off" aria-label="Mesure en ${esc(t.u)}" placeholder="–" style="width:${C.larg}ch" ${ess.t0 ? 'readonly' : ''} value="${ess.v !== null ? virg(ess.v) : ''}"><span>${esc(t.u)}</span></label><button data-a="eadj" data-v="1" aria-label="Un peu plus">+</button></div>
 <div id="pi" class="pi ${C.fixe ? 'fixe' : ''}">${dessin(ess.v)}</div><p class="rec" id="em" role="status">${essMsg()}</p>${affRec() ? `<p class="rec rg">${recTxt(p, t)}</p>` : ''}
 <div id="gb" class="gb">${goBtn()}</div>${regles(t)}<div class="q q${2 + !!C.tenir + !!C.signe}">${plus}<button data-a="enul">${C.nul}</button><button data-a="eundo" id="eun" ${i || ess.v !== null ? '' : 'disabled'}>Annuler</button></div>${msg()}</div>`;
 }
 // Flamant : une minute d'équilibre cumulée, le chrono s'arrête à chaque perte
-const eqSecs = () => Math.min(LIMIT, (ess.el + (ess.t0 ? performance.now() - ess.t0 : 0)) / 1000);
+const eqFin = () => MES[ess.id].duree || LIMIT, eqSecs = () => Math.min(eqFin(), (ess.el + (ess.t0 ? performance.now() - ess.t0 : 0)) / 1000);
 const eqMsg = (t, s) => { if (!s) return ''; const k = niveau(t, s, ess.n), r = k > 1 ? s[k - 2] - ess.n : 0; return `Niveau ${k}${k > 1 ? (r ? `, encore ${r} perte${r > 1 ? 's' : ''} possible${r > 1 ? 's' : ''}` : ', plus aucune perte possible') : ''}`; };
 function equiView(t, s) {
   const x = eqSecs(), go = ess.t0, deb = x || ess.n;
@@ -505,14 +514,37 @@ function equiView(t, s) {
 ${go ? '<button class="p go stop" data-a="eqperte">Perte d\'équilibre<small>le chrono s\'arrête</small></button>' : `<button class="p go" data-a="eqgo">${deb ? 'Reprendre' : 'Démarrer'}<small>${deb ? 'une fois la position retrouvée' : "quand l'assistant est lâché"}</small></button>`}${regles(t)}
 <div class="q duo2"><button data-a="eqmoins" ${ess.n ? '' : 'disabled'}>Retirer une perte</button><button data-a="eredo" ${deb ? '' : 'disabled'}>Recommencer</button></div>${msg()}</div>`;
 }
+// Marche : 6 minutes, un appui par aller-retour complet (60 m), puis les derniers mètres
+const eqTxt = x => { const r = Math.ceil(eqFin() - x); return eqFin() > 60 ? mmss(r * 1000) : r; };
+const tmMin = x => { const m = Math.floor(x / 60); return x ? m ? `${m} minute${m > 1 ? 's' : ''} écoulée${m > 1 ? 's' : ''}, ${6 - m} restante${m < 5 ? 's' : ''}` : 'Première minute' : ''; };
+function marcheView(t, s) {
+  const x = eqSecs(), go = ess.t0, fin = x >= eqFin(), n = ess.n, e = ess.v || 0;
+  if (fin) return `<div class="live">${essTop()}<h2>6 minutes : test terminé</h2><p class="but">Le participant reste sur place. Combien de mètres depuis son dernier passage au plot de départ ?</p>
+<div class="pv"><button data-a="tmadj" data-v="-1" aria-label="Un mètre de moins">−</button><div><div class="big" id="tme">${e}</div>mètres en plus</div><button data-a="tmadj" data-v="1" aria-label="Un mètre de plus">+</button></div>
+<label class="tmr"><input type="range" id="tmr" min="0" max="59" value="${e}" aria-label="Mètres depuis le plot de départ"><span><i>Départ</i><i>Plot à 30 m</i><i>Retour au départ</i></span></label>
+<div class="duo"><div><div class="big">${n}</div>aller${n > 1 ? 's' : ''}-retour${n > 1 ? 's' : ''}</div><div><div class="big" id="tmt">${dist(n * 60 + e)}</div>distance totale</div></div><button class="p go" data-a="tmok">Valider la distance</button><div class="q duo2"><button data-a="leplus">+ 1 aller-retour oublié</button><button data-a="eqmoins" ${n ? '' : 'disabled'}>Retirer un aller-retour</button></div>${msg()}</div>`;
+  return `<div class="live">${essTop()}<div class="duo eq"><div><div class="big" id="et">${eqTxt(x)}</div>temps restant</div><div><div class="big">${n}</div>aller${n > 1 ? 's' : ''}-retour${n > 1 ? 's' : ''}, ${dist(n * 60)}</div></div>
+<div class="jt"><i id="ej" style="width:${x / eqFin() * 100}%"></i></div><p class="rec" id="tmm" role="status">${tmMin(x)}</p>${affRec() ? `<p class="rec rg">${recTxt(jumper(), t)}</p>` : ''}
+${go ? '<button class="p go" data-a="leplus">Aller-retour terminé<small>au passage du plot de départ, 60 m</small></button>' : '<button class="p go" data-a="eqgo">Démarrer<small>au signal de départ</small></button>'}${regles(t)}
+<div class="q duo2"><button data-a="eqmoins" ${n ? '' : 'disabled'}>Retirer un aller-retour</button><button data-a="eredo" ${go ? '' : 'disabled'}>Recommencer</button></div>${msg()}</div>`;
+}
+document.addEventListener('input', e => { if (e.target.id === 'tmr') { ess.v = +e.target.value; $('#tme').textContent = ess.v; $('#tmt').textContent = dist(ess.n * 60 + ess.v); } });
+// Assis-debout : 30 secondes d'affilée, un appui par lever correct
+function leveView(t, s) {
+  const x = eqSecs(), go = ess.t0, L = ess.n > 1 ? 'levers' : 'lever', k = s && niveau(t, s, ess.n);
+  return `<div class="live">${essTop()}<div class="duo eq"><div><div class="big" id="et">${Math.ceil(eqFin() - x)}</div>secondes restantes</div><div><div class="big">${ess.n}</div>${L}</div></div>
+<div class="jt"><i id="ej" style="width:${x / eqFin() * 100}%"></i></div>${s && aff() !== 'rien' || affRec() ? `<div id="pi" class="pi fixe">${affRec() ? `<div class="air mk">${reperes(essRec(jumper(), t), recGen(jumper(), t), jumper())}</div>` : ''}${sol(ess.n)}</div>` : ''}${k ? `<p class="rec" role="status">Niveau ${k}</p>` : ''}${affRec() ? `<p class="rec rg">${recTxt(jumper(), t)}</p>` : ''}
+${go ? '<button class="p go" data-a="leplus">Lever correct<small>un appui à chaque lever</small></button>' : '<button class="p go" data-a="eqgo">Démarrer<small>au signal de départ</small></button>'}${regles(t)}
+<div class="q duo2"><button data-a="eqmoins" ${ess.n ? '' : 'disabled'}>Retirer un lever</button><button data-a="eredo" ${go ? '' : 'disabled'}>Recommencer</button></div>${msg()}</div>`;
+}
 // Affichage des chronos (course et flamant)
 function essChrono() {
   clearInterval(essTick); if (!ess?.t0) return;
   essTick = setInterval(() => {
     if (!ess?.t0) { clearInterval(essTick); return; }
-    if (MES[ess.id].vue === 'equi') {
-      const x = eqSecs(), a = $('#et'), j = $('#ej'); if (a) a.textContent = Math.ceil(LIMIT - x); if (j) j.style.width = x / LIMIT * 100 + '%';
-      if (x >= LIMIT) { clearInterval(essTick); ess.el = LIMIT * 1000; ess.t0 = 0; awake(false); sonne(); act(() => essPut(ess.n)); }
+    if (['equi', 'leve', 'marche'].includes(MES[ess.id].vue)) {
+      const x = eqSecs(), a = $('#et'), j = $('#ej'); if (a) a.textContent = eqTxt(x); if ($('#tmm')) $('#tmm').textContent = tmMin(x); if (j) j.style.width = x / eqFin() * 100 + '%';
+      if (x >= eqFin()) { clearInterval(essTick); ess.el = eqFin() * 1000; ess.t0 = 0; awake(false); sonne(); act(MES[ess.id].vue === 'marche' ? () => { ess.v = 0; } : () => essPut(ess.n)); }
       return;
     }
     const x = (performance.now() - ess.t0) / 1000, e = $('#ev'); if (e) e.value = x.toFixed(1).replace('.', ','); document.querySelectorAll('.lane i').forEach(g => { g.style.left = Math.min(100, x / g.dataset.g * 100) + '%'; g.classList.toggle('deb', x / g.dataset.g < .5); });
@@ -563,7 +595,7 @@ const ATT = '<svg class="att" viewBox="0 0 24 24" aria-hidden="true"><path d="M1
 const regles = t => t.stop ? `<div class="regl"><b>${ATT}Règles de validation</b>${rich(t.stop)}</div>` : '';
 const head = (t, sansI, sansBut) => `<div class="ht"><h3>${esc(t.n)}</h3>${sansI ? '' : '<button class="i" data-a="aide" aria-label="Consignes">i</button>'}</div>${t.but && !sansBut ? `<p class="but obj">${esc(t.but)}</p>` : ''}`;
 const tete = (t, plus = '', sansI, sansBut) => `<div class="fh1">${pic(t)}<div>${head(t, sansI, sansBut)}${plus}</div></div>`;
-const NAMES = { nav: 'Navette', saut: 'Saut', grip: 'Handgrip', smbt: 'Médecine-ball', v30: '30 mètres', terrain: '3/4 de terrain', sit: 'Souplesse', fla: 'Flamant' };
+const NAMES = { nav: 'Navette', saut: 'Saut', grip: 'Handgrip', smbt: 'Médecine-ball', v30: '30 mètres', terrain: '3/4 de terrain', sit: 'Souplesse', fla: 'Flamant', ass: 'Assis-debout', tm6: 'Marche 6 min' };
 // Pictogrammes des tests ; un test ajouté par l'enseignant reçoit le dernier
 const PICS = {nav:'<path d="M6 8v32M42 8v32M12 18h23l-6-6M36 31H13l6 6"/>',
 saut:'<path d="M4 40h40M8 34C14 8 32 8 38 32M38 32l-7-4M38 32l3-8"/><path d="M8 40v-6"/>',
@@ -572,9 +604,15 @@ v30:'<circle cx="28" cy="27" r="14"/><path d="M28 27l5-6M28 13V7M23 7h10M4 20h7M
 sit:'<circle cx="17" cy="12" r="4.5"/><path d="M8 38c0-10 3-17 9-19l14 9M8 38h30M38 38V22"/>',
 fla:'<circle cx="24" cy="8" r="4.5"/><path d="M24 13v14M24 27v13M24 27l9 5-6 6M13 20l11-2 11 2M10 42h28"/>',
 smbt:'<circle cx="35" cy="12" r="7"/><path d="M29 9c4 2 8 2 12 0M6 6v36M12 40h26M12 40V26l12-6M12 26"/><circle cx="13" cy="19" r="4"/>',
+tm6:'<circle cx="17" cy="8" r="4.5"/><path d="M17 13l-1 13 8 6 1 10M16 26l-3 8-7 7M17 16l8 7M16.500 16l-8 7"/><circle cx="37" cy="15" r="8"/><path d="M37 10.500V15l3.500 2"/>',
+ass:'<path d="M7 13v29M7 31h16v11"/><circle cx="18" cy="8.5" r="4.5"/><path d="M17 13v11h13v17h5"/><path d="M41 27V8M35.500 13.500L41 8l5.500 5.500"/>',
 terrain:'<g transform="translate(0 1.5)"><path d="M23 33H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2H43a2 2 0 0 1 2 2V25.5M23 4V33M3 14a4.5 4.5 0 0 1 0 9M45 14a4.5 4.5 0 0 0 0 9"/><circle cx="23" cy="18.5" r="4.2"/><circle cx="34.5" cy="33" r="8"/><path d="M34.5 25V21M32 21h5M34.5 33l3-3.5"/><path d="M34.5 8.4h.01M34.5 12.4h.01M34.5 16.4h.01"/></g>',
 autre:'<circle cx="24" cy="24" r="17"/><path d="M16 24l6 7 11-14"/>'};
 const pic = t => `<svg class="pic" viewBox="0 0 48 48" aria-hidden="true">${PICS[t.id] || PICS.autre}</svg>`, COCHE = '<svg class="co" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 8.5l3.5 4 7.5-9"/></svg>';
+const BATS = { staps: 'STAPS Fit', onaps: 'ONAPS adulte' };
+let bat = '';
+const lot = () => tests.filter(x => !bat || ona(x) === (bat === 'onaps')), batChoix = () => `<div class="sg2 bat" role="group" aria-label="Batterie de tests">${[['', 'Tous les tests'], ...Object.entries(BATS)].map(([k, l]) => `<button data-a="bat" data-v="${k}" aria-pressed="${bat === k}">${l}</button>`).join('')}</div>`;
+const manque = () => ONA.filter(k => !tests.some(t => t.id === k)), ajoutOna = () => manque().length ? `<p class="ona"><button class="p" data-a="addona">Ajouter ${manque().map(k => ({ ass: "l'assis-debout", tm6: 'la marche de 6 minutes' })[k]).join(' et ')}</button></p>` : '';
 const court = t => t.id === 'sit' ? t.n : NAMES[t.id] || t.n;
 // Où en est un participant pour un test, sans jamais donner le résultat
 const etat = (p, t) => { const r = MES[t.id] && passage(p, t), n = MES[t.id] && (!r || r.tries) ? essais(p, t).filter(x => x !== null).length : 0; return n && n < t.tr ? 'cours' : last(p, t.id) ? 'fait' : 'afaire'; };
@@ -588,7 +626,7 @@ const NIV = [1, 2, 3, 4, 5];
 function tranches(t, R) {
   const V = R.map(r => r.v).sort((a, b) => a - b), a = V[0], b = V[V.length - 1], n = V.length, ent = V.every(Number.isInteger) && b - a <= 24;
   const nb = p => Math.floor(b / p + 1e-9) - Math.floor(a / p + 1e-9) + 1, pas = PAS.find(p => (!ent || p >= 1) && nb(p) <= 12) || PAS[PAS.length - 1], lo = Math.floor(a / pas + 1e-9), N = nb(pas);
-  const C = Array.from({ length: N }, () => []); for (const r of R) C[Math.floor(r.v / pas + 1e-9) - lo].push({ ...r, l: r.s && aSeuils(t, pop) ? level(t, r.s, r.v, pop)?.[0] || 0 : 0 });
+  const C = Array.from({ length: N }, () => []); for (const r of R) C[Math.floor(r.v / pas + 1e-9) - lo].push({ ...r, l: r.s && aSeuils(t, popDe(t)) ? level(t, r.s, r.v, popDe(t))?.[0] || 0 : 0 });
   const md = (V[(n - 1) >> 1] + V[n >> 1]) / 2, x = (md / pas - lo + (ent ? .5 / pas : 0)) / N;
   return { C, N, lo, pas, ent, md, x: 100 * (t.low ? 1 - x : x) };
 }
@@ -600,7 +638,7 @@ function strip(t, R, pts) {
   const col = T.C.map((c, i) => { const g = NIV.concat(0).map(l => [l, c.filter(r => r.l === l).length]).filter(x => x[1]), dit = `${nom(i)} ${u} : ${c.length} participant${c.length > 1 ? 's' : ''}${g.some(x => x[0]) ? ` (${g.map(([l, k]) => `${k} au niveau ${l}`).join(', ')})` : ''}`;
     return `<div class="hc" ${c.length ? `title="${dit}"` : ''}>${c.length ? pts ? g.map(([l, k]) => `<i class="v${l}"></i>`.repeat(k)).join('') : `${g.map(([l, k]) => `<i class="v${l}" style="height:${k / max * 84}px"></i>`).join('')}<b>${c.length}</b>` : ''}</div>`; });
   const lab = T.ent ? T.C.map((c, i) => `<span>${nom(i)}</span>`) : Array.from({ length: T.N + 1 }, (_, i) => `<span>${f((T.lo + i) * T.pas)}</span>`), ord = a => (t.low ? [...a].reverse() : a).join('');
-  const eff = NIV.map(l => [l, T.C.flat().filter(r => r.l === l).length]), bar = aSeuils(t, pop);
+  const eff = NIV.map(l => [l, T.C.flat().filter(r => r.l === l).length]), bar = aSeuils(t, popDe(t));
   return `<div class="strip">${h}
   <div><div class="hg ${pts ? 'pts' : ''}" role="img" aria-label="${esc(t.n)}, répartition : ${T.C.map((c, i) => `${nom(i)} ${u}, ${c.length}`).filter((x, i) => T.C[i].length).join(' ; ')}">${ord(col)}<u style="left:${T.x}%"></u></div><div class="hl ${T.ent ? '' : 'bd'} ${T.N > 8 ? 'ser' : ''}">${ord(lab)}</div>
   <p class="nv">${bar ? eff.map(([l, k]) => `<span class="${k ? '' : 'z'}"><i class="v${l}"></i>Niv. ${l} : <b>${k}</b></span>`).join('') : `Pas de barème ${pop === 'lv' ? 'de population générale' : 'de population STAPS'} pour ce test.`}</p></div>
@@ -630,7 +668,7 @@ const srcGen = t => SRC_GEN[t.id] ? `${SRC} ${SRC_GEN[t.id]}` : SRC;
 const POPS = [['lvs', 'Population STAPS'], ['lv', 'Population générale']]; let pop = ls.get('cp-pop') === 'lv' ? 'lv' : 'lvs';
 const popChoix = () => `<div class="pop" role="group" aria-label="Population de comparaison">${POPS.map(([k, l]) => `<button data-a="pop" data-v="${k}" aria-pressed="${pop === k}">${l}</button>`).join('')}</div>`;
 function sheet(p, group) {
-  const C = DOMS.map(d => { const t = tests.find(x => x.dom === d), m = t && last(p, t.id); return { d, t, m, l: m && m.ok && p.sex ? level(t, p.sex, m.v, pop) : null }; });
+  const C = DOMS.map(d => { const t = tests.find(x => x.dom === d), m = t && last(p, t.id); return { d, t, m, l: m && m.ok && p.sex ? level(t, p.sex, m.v, popDe(t)) : null }; });
   const all = C.every(c => c.l), lo = all && profil(C.map(c => c.l[0])), pr = all && lo === profil(C.map(c => c.l[1])) ? lo : -1;
   const pt = (i, k) => { const a = Math.PI / 3 * i - Math.PI / 2; return [(200 + Math.cos(a) * k * 27).toFixed(1), (172 + Math.sin(a) * k * 27).toFixed(1)]; };
   const ring = k => DOMS.map((_, i) => pt(i, k).join()).join(' '), on = C.map((c, i) => c.l && pt(i, c.l[0])), lab = [[200, 24, 'middle'], [326, 98, 'start'], [326, 256, 'start'], [200, 330, 'middle'], [74, 256, 'end'], [74, 98, 'end']];
@@ -1068,10 +1106,10 @@ ${me.sex ? '' : '<p>Sans le sexe, le bilan ne peut pas donner vos niveaux.</p>'}
   },
   // Tuiles, sans résultat ; un appui ouvre la fiche du test
   tests() {
-    const t = test(cur), E = Object.fromEntries(tests.map(x => [x.id, etat(me, x)])), n = tests.filter(x => E[x.id] === 'fait').length, r = last(me, t.id), e = E[t.id];
+    const t = test(cur), E = Object.fromEntries(tests.map(x => [x.id, etat(me, x)])), r = last(me, t.id), e = E[t.id];
     const go = (a, l) => `<button class="p go" data-a="${a}">${l}</button>`, bas = autre => `<div class="row" style="margin-top:12px">${autre}<button data-a="man">Saisir à la main</button>${r ? '<button data-a="undo">Effacer mon dernier résultat</button>' : ''}</div>${msg()}`;
     const plein = MES[t.id] && t.id !== 'nav' && essais(me, t).every(x => x !== null);
-    return `<section><h2>Mes tests</h2><p>${n} test${n > 1 ? 's' : ''} sur ${tests.length} fait${n > 1 ? 's' : ''}</p>${fi || !note ? '' : msg()}<div class="tus">${tests.map(x => tuile(x, E[x.id], `<small>${ETATS[E[x.id]]}</small>`)).join('')}</div>
+    return `<section><h2>Mes tests</h2>${fi || !note ? '' : msg()}${parBat((L, b) => { const n = L.filter(x => E[x.id] === 'fait').length; return `${b ? `<h3 class="batt">${b}</h3>` : ''}<p>${n} test${n > 1 ? 's' : ''} sur ${L.length} fait${n > 1 ? 's' : ''}</p><div class="tus">${L.map(x => tuile(x, E[x.id], `<small>${ETATS[E[x.id]]}</small>`)).join('')}</div>`; })}
 ${fi ? `<div class="veil" data-a="fermer"></div><div class="fiche" role="dialog" aria-modal="true" aria-label="${esc(t.n)}">${tete(t, `<small class="${e}">${ETATS[e]}</small>`)}${verrou() ? (r ? `<div class="mr"><div class="big">${fmt(r.v, t).replace('-', '−')} <small>${esc(unit(t, r.v))}</small></div><p>${r.ok ? 'Résultat enregistré' : '<span class="off">Hors protocole</span>'}</p></div>` : '<p>Pas de résultat pour ce test.</p>') : (manual ? '' : seule(t)) + (t.id === 'nav' && !manual ? go('rgo', r ? 'Repasser le test' : 'Commencer le test') + bas('') : MES[t.id] && !manual ? (e === 'cours' ? go('ego', 'Continuer le test') : go('erep', e === 'fait' ? 'Repasser le test' : 'Commencer le test')) + bas(plein ? '<button data-a="ego">Corriger mes essais</button>' : '') : `${chrono(t, true)}
 <div class="f">${labels(t).map((l, i) => `<label>${l}${t.mode === 'loss' ? '' : ` (${esc(t.u)})`}<input id="try-${i}" data-try="${i}" autocomplete="off" value="${esc(draft[i] ?? '')}"></label>`).join('')}</div>
 <label class="c"><input type="checkbox" id="resp" ${draft.ok ? 'checked' : ''}><span>Protocole respecté</span></label>
@@ -1079,7 +1117,7 @@ ${fi ? `<div class="veil" data-a="fermer"></div><div class="fiche" role="dialog"
   },
   // Récapitulatif des performances, sans interprétation : celle-ci est dans le bilan
   resultats() {
-    const jour = r => r.imp ? String(r.an) : new Date(r.at).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' }), n = tests.filter(t => last(me, t.id)).length;
+    const jour = r => r.imp ? String(r.an) : new Date(r.at).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' }), U = utiles(t => last(me, t.id)), n = U.filter(t => last(me, t.id)).length;
     const val = (r, t) => `<b>${fmt(r.v, t)}</b> ${esc(unit(t, r.v))}`;
     const ess = (r, t) => {
       if (live(r)) return `<p class="pe1">${dist(r.tries[1])} parcourus en ${mmss(r.tries[2] * 1000)}</p>`;
@@ -1087,7 +1125,7 @@ ${fi ? `<div class="veil" data-a="fermer"></div><div class="fiche" role="dialog"
       const L = t.mode === 'hands' ? ['Dom. 1', 'Non dom. 1', 'Dom. 2', 'Non dom. 2'] : labels(t), f = i => T.map((x, k) => [x, k]).filter(([x, k]) => typeof x === 'number' && (t.mode !== 'hands' || k % 2 === i)).sort((a, b) => t.low ? a[0] - b[0] : b[0] - a[0])[0]?.[1], best = t.mode === 'hands' ? [f(0), f(1)] : [f()];
       return `<ul class="tr">${T.map((x, k) => x === null || x === '' ? '' : `<li class="${best.includes(k) ? 'on' : ''}"><small>${L[k]}</small>${x === 'N' ? 'Nul' : fmt(x, t)}</li>`).join('')}</ul>${t.mode === 'hands' ? '<p class="pe1">Résultat : moyenne du meilleur essai de chaque main</p>' : ''}`;
     };
-    return `<section class="narrow"><h2>Mes résultats</h2><p>${n} test${n > 1 ? 's' : ''} sur ${tests.length} passé${n > 1 ? 's' : ''}.</p><ul class="rs">${tests.map(t => { const H = me.res.filter(r => r.test === t.id).sort((a, b) => b.at - a.at), r = H[0];
+    return `<section class="narrow"><h2>Mes résultats</h2><p>${n} test${n > 1 ? 's' : ''} sur ${U.length} passé${n > 1 ? 's' : ''}.</p><ul class="rs">${U.map(t => { const H = me.res.filter(r => r.test === t.id).sort((a, b) => b.at - a.at), r = H[0];
       return `<li class="${r ? '' : 'vide'}"><div class="rh">${pic(t)}<div><h3>${esc(t.n)}</h3><small>${r ? jour(r) : 'À passer'}</small></div>${r ? `<div class="rv">${val(r, t)}</div>` : ''}</div>${r ? `${r.ok ? '' : '<p class="off">Hors protocole</p>'}${ess(r, t)}` : ''}${H.length > 1 ? `<details><summary>${H.length - 1} passage${H.length > 2 ? 's' : ''} précédent${H.length > 2 ? 's' : ''}</summary>${H.slice(1).map(h => `<p><span>${jour(h)}${h.ok ? '' : ', hors protocole'}</span><span>${val(h, t)}</span></p>`).join('')}</details>` : ''}</li>`; }).join('')}</ul></section>`;
   },
   bilan() {
@@ -1121,9 +1159,9 @@ const V = {
     if (ttab === 'team') return `${nv}${evCarte()}<section class="narrow"><h2>${esc(team.name)}</h2>${team.cons ? `<p class="tcad${team.ouv ? ' ouv' : ''}">${team.ouv ? CADOUV + 'Votre enseignant modifie la Team' : CADENAS + 'Team constituée'}</p>` : ''}<p class="tinf">${tstats?.name ? `<b>${esc(tstats.name)}</b>, ` : ''}${ins.length ? `${ins.length} participant${ins.length > 1 ? 's' : ''}` : "les noms des participants ne sont pas encore saisis"}</p>
 ${ins.length ? `<table class="tme"><thead><tr><th>Nom</th><th>Prénom</th><th>Genre</th></tr></thead><tbody>${ins.map(p => `<tr><td><b>${esc(p.id.nom || '–')}</b></td><td>${esc(p.id.prenom || '–')}</td><td>${p.sex === 'F' ? 'Femme' : p.sex === 'H' ? 'Homme' : '–'}</td></tr>`).join('')}</tbody></table>` : ''}
 <button class="p go" data-a="ttab" data-v="ateliers">Voir les ateliers</button></section>${verrou() ? '' : affView()}`;
-    const nb = x => mates.filter(p => etat(p, x) === 'fait').length, fini = tests.filter(x => mates.length && nb(x) === mates.length).length;
-    if (!fi) return `${nv}${evCarte()}<section><h2>${esc(team.name)}</h2><p>${fini} atelier${fini > 1 ? 's' : ''} sur ${tests.length} terminé${fini > 1 ? 's' : ''}</p>${note ? msg() : ''}<div class="tus av">${tests.map(x => { const n = nb(x), tous = mates.length && n === mates.length, c = n || mates.some(p => etat(p, x) === 'cours'); return avecAnim(x, tuile(x, tous ? 'fait' : c ? 'cours' : 'afaire', `<span class="seg" aria-hidden="true">${mates.map((_, i) => `<i class="${i < n ? 'on' : ''}"></i>`).join('')}</span><small>${tous ? COCHE + ' Tous passés' : n ? `${n} sur ${mates.length} passé${n > 1 ? 's' : ''}` : c ? 'En cours' : 'À passer'}</small>`)); }).join('')}</div></section>
-<section><h2>Avancement de la Team</h2>${matrix(mates)}</section>${install()}`;
+    const nb = x => mates.filter(p => etat(p, x) === 'fait').length, ok = L => L.filter(x => mates.length && nb(x) === mates.length).length;
+    if (!fi) return `${nv}${evCarte()}<section><h2>${esc(team.name)}</h2>${note ? msg() : ''}${parBat((L, b) => { const fini = ok(L); return `${b ? `<h3 class="batt">${b}</h3>` : ''}<p>${fini} atelier${fini > 1 ? 's' : ''} sur ${L.length} terminé${fini > 1 ? 's' : ''}</p><div class="tus av">${L.map(x => { const n = nb(x), tous = mates.length && n === mates.length, c = n || mates.some(p => etat(p, x) === 'cours'); return avecAnim(x, tuile(x, tous ? 'fait' : c ? 'cours' : 'afaire', `<span class="seg" aria-hidden="true">${mates.map((_, i) => `<i class="${i < n ? 'on' : ''}"></i>`).join('')}</span><small>${tous ? COCHE + ' Tous passés' : n ? `${n} sur ${mates.length} passé${n > 1 ? 's' : ''}` : c ? 'En cours' : 'À passer'}</small>`)); }).join('')}</div>`; })}</section>
+<section><h2>Avancement de la Team</h2>${matrix(mates, utiles(t => mates.some(p => last(p, t.id))))}</section>${install()}`;
     if (verrou()) return `${nv}<section class="narrow"><button class="ret" data-a="fermer">‹ Tous les ateliers</button>${tete(t)}<table class="tme"><thead><tr><th>Participant</th><th>Résultat</th></tr></thead><tbody>${mates.map(p => { const r = last(p, t.id); return `<tr><td><b>${esc(nomOuNum(p))}</b></td><td>${r ? `${esc(mes(r.v, t))}${r.ok ? '' : '<br><span class="off">Hors protocole</span>'}` : 'Pas de résultat'}</td></tr>`; }).join('')}</tbody></table></section>`;
     const qui = (p, a, plus = '') => { const e = etat(p, t); return `<button class="${e}" data-a="${a}" data-v="${esc(p.code)}"><b>${esc(nomOuNum(p))}</b><small>${e === 'afaire' ? 'À passer' : ETATS[e]}</small>${plus}</button>`; };
     return `${nv}<section><button class="ret" data-a="fermer">‹ Tous les ateliers</button>
@@ -1137,8 +1175,8 @@ ${P.tab === 'teams' ? swLib() : ''}${P.tab === 'membres' || (P.tab === 'teams' &
   }
 };
 // Toute la promotion : une ligne par groupe, participants ayant passé chaque test
-const matrixG = (L, ppl) => `<p>Participants ayant passé chaque test. Choisissez un groupe pour voir le détail.</p><div class="scroll"><table class="mx"><thead><tr><th>Groupe</th>${tests.map(x => `<th>${esc(x.n)}</th>`).join('')}</tr></thead><tbody>${L.map(g => { const a = ppl.filter(p => p.group === g.id); return `<tr><td style="white-space:nowrap"><b>${esc(g.name)}</b></td>${tests.map(x => `<td>${a.filter(p => last(p, x.id)).length} / ${a.length}</td>`).join('')}</tr>`; }).join('')}</tbody></table></div>`;
-const matrix = people => `<div class="scroll"><table class="mx"><thead><tr><th>Participant</th>${tests.map(x => `<th>${esc(x.n)}</th>`).join('')}</tr></thead><tbody>${people.map(p => `<tr><td class="qui"><b>${esc(nomOuNum(p))}</b></td>${tests.map(x => { const r = last(p, x.id); return `<td>${r ? (r.ok ? 'Fait' : '<span class="off">Hors protocole</span>') : '–'}</td>`; }).join('')}</tr>`).join('')}</tbody></table></div>`;
+const matrixG = (L, ppl, tests) => `<p>Participants ayant passé chaque test. Choisissez un groupe pour voir le détail.</p><div class="scroll"><table class="mx"><thead><tr><th>Groupe</th>${tests.map(x => `<th>${esc(x.n)}</th>`).join('')}</tr></thead><tbody>${L.map(g => { const a = ppl.filter(p => p.group === g.id); return `<tr><td style="white-space:nowrap"><b>${esc(g.name)}</b></td>${tests.map(x => `<td>${a.filter(p => last(p, x.id)).length} / ${a.length}</td>`).join('')}</tr>`; }).join('')}</tbody></table></div>`;
+const matrix = (people, tests) => `<div class="scroll"><table class="mx"><thead><tr><th>Participant</th>${tests.map(x => `<th>${esc(x.n)}</th>`).join('')}</tr></thead><tbody>${people.map(p => `<tr><td class="qui"><b>${esc(nomOuNum(p))}</b></td>${tests.map(x => { const r = last(p, x.id); return `<td>${r ? (r.ok ? 'Fait' : '<span class="off">Hors protocole</span>') : '–'}</td>`; }).join('')}</tr>`).join('')}</tbody></table></div>`;
 const sure = (k, l, ask) => `<button class="x" data-a="${k[0]}" data-v="${esc(k[1])}">${draft.sure === k.join() ? ask : l}</button>`;
 // Aide pour établir un barème : résultats collectés et valeurs qui les partagent en cinq parts égales
 const collected = t => { const rows = baseRows().filter(r => r.t === t.id); return `<ul>${['F', 'H'].map(s => { const a = rows.filter(r => r.s === s).map(r => r.v).sort((p, q) => p - q), n = a.length;
@@ -1151,7 +1189,7 @@ const impView = () => {
 ${S.map(v => { const G = P.groups.filter(g => g.imp === v), n = P.people.filter(p => G.some(g => g.id === p.group)).length; return `<div class="row" style="margin-top:14px"><span>${G.map(g => `<b>${esc(g.name)}</b> ${anGr(g)}`).join(', ')} : ${pl(n, 'participant')}</span>${sure(['rmimp', v], 'Retirer cet import', 'Confirmer : effacer ces participants et tous leurs résultats')}</div>`; }).join('')}</div>`;
 };
 // Fiche de test : affichée dans Prof > Tests et imprimée sur une page A4 pour l'atelier
-const CAPS = { 'Force Inf': 'Force membres inférieurs', 'Force Sup': 'Force membres supérieurs' }, CAP0 = { smbt: 'Force membres supérieurs', terrain: 'Vitesse' };
+const CAPS = { 'Force Inf': 'Force membres inférieurs', 'Force Sup': 'Force membres supérieurs' }, CAP0 = { tm6: 'Endurance', ass: 'Force membres inférieurs', smbt: 'Force membres supérieurs', terrain: 'Vitesse' };
 const capacite = t => t.cap ?? (t.dom ? CAPS[t.dom] || t.dom : CAP0[t.id] || '');
 // Seule photo gardée (demande de l'enseignant) : le dynamomètre, en bas de la fiche du handgrip
 const ficheVide = t => !['but', 'cons'].some(k => (t[k] || '').trim());
@@ -1200,7 +1238,7 @@ const ficheS = (t, lire) => {
   const val = (h, d) => h?.s == null ? '–' : h.s.toLocaleString('fr-FR', { minimumFractionDigits: d, maximumFractionDigits: 2 }).replace('-', '\u2212');
   const table = k => `<table class="fs"><thead><tr><td></td>${[1, 2, 3, 4, 5].map(n => `<th scope="col" class="n${n}"><small>Niveau</small> ${n}</th>`).join('')}</tr></thead><tbody>${[['F', 'Femmes'], ['H', 'Hommes']].map(([x, l]) => { const L = t[k]?.[x] || [], d = Math.max(t.dec, ...['F', 'H'].flatMap(y => (t[k]?.[y] || []).map(h => (String(h.s ?? '').split('.')[1] || '').length))); return `<tr><th scope="row">${l}</th><td><small>${t.low ? 'plus de' : 'moins de'}</small> ${val(L[0], d)}</td>${[0, 1, 2, 3].map(i => `<td>${val(L[i], d)}<small> ${t.low ? 'ou moins' : 'ou plus'}</small></td>`).join('')}</tr>`; }).join('')}</tbody></table>`;
   const n = window.CP_REF?.t?.[t.id], src = k => !dOrigine(t, k) ? "Seuils saisis par l'enseignant." : k === 'lvs' ? `${SRC_STAPS}. Barème provisoire\u00a0: résultats L3 STAPS 2025${n ? ` (${n.F.n} femmes, ${n.H.n} hommes)` : ''}, répartis en cinq parts à peu près égales.` : `${srcGen(t)}. ${REFS[t.id] ? `${REFS[t.id][0]}.<br><cite>${REFS[t.id][1]}</cite>` : ''}`;
-  const pops = [['lv', 'Population générale'], ['lvs', 'Population STAPS']];
+  const pops = ona(t) ? [['lv', 'Niveaux']] : [['lv', 'Population générale'], ['lvs', 'Population STAPS']];
   const corps = `<section class="fa-o"><h4>Seuils des niveaux</h4><p>Valeurs permettant de situer un niveau de performance, en ${esc({ kg: 'kilogrammes', cm: 'centimètres', m: 'mètres', s: 'secondes', pertes: "pertes d'équilibre" }[t.u] || t.u)}.</p></section>
 ${pops.map(([k, l]) => `<section class="fa-k"><h4>${l}</h4>${aSeuils(t, k) ? `${table(k)}<p class="so"><b>Source :</b> ${src(k)}</p>` : `<p class="so">Pas de barème ${k === 'lv' ? 'de population générale' : 'de population STAPS'} pour ce test.</p>`}</section>`).join('')}`;
   // À l'écran : lecture, sans bandeau ni logo ; à l'impression : même cadre que la fiche de test
@@ -1218,9 +1256,9 @@ const PV = {
     const C = choix(), g = C.ppl, bar = `<div class="rb1"><div class="sg2" role="group" aria-label="Résultats affichés">${[['', 'Tests'], ['q', 'Évaluation']].map(([k, l]) => `<button data-a="rvue" data-v="${k}" aria-pressed="${(P.rv || '') === k}">${l}</button>`).join('')}</div><nav class="sg2" aria-label="Année">${annees().map(y => `<button data-a="ran" data-v="${y}" aria-pressed="${y === C.y}">${y}</button>`).join('')}</nav><select id="rgr" aria-label="Groupe" ${C.L.length ? '' : 'disabled'}>${opt(C.L.length ? [...(C.L.length > 1 ? [['', 'Tous les groupes']] : []), ...C.L.map(x => [x.id, x.name])] : [['', 'Aucun groupe']], C.g?.id || '')}</select>${P.rv ? '' : `<select id="rsx" aria-label="Genre">${opt([['', 'Tous les genres'], ['F', 'Femmes'], ['H', 'Hommes']], P.sx || '')}</select>`}<button data-a="refresh">Actualiser</button></div>`;
     if (!C.L.length) return `${bar}<section><h2>Résultats</h2><p>Aucun groupe en ${C.y}. Créez-le ou importez-le dans Membres.</p>${msg()}</section>`;
     if (P.rv) return bar + evProf(C);
-    const all = g.flatMap(p => tests.map(t => last(p, t.id)).filter(Boolean)), tot = g.length * tests.length;
+    const U = utiles(t => g.some(p => last(p, t.id))), all = g.flatMap(p => U.map(t => last(p, t.id)).filter(Boolean)), tot = g.length * U.length;
     return `${bar}${lockView(C)}<section><h2>${C.g ? 'Résultats du groupe' : `Résultats de la promotion ${C.y}`}</h2>${C.g ? '' : `<p>${esc(C.L.map(x => x.name).join(', '))}</p>`}<div class="kp"><div><div class="big">${g.length}</div>participants</div><div><div class="big">${tot ? Math.round(all.length / tot * 100) : 0} %</div>des tests passés</div><div><div class="big">${all.filter(r => !r.ok).length}</div>hors protocole</div></div>
-${popChoix()}<p class="hx">Couleur : niveau de chaque participant, selon le barème de son genre. Triangle : médiane. À droite, les meilleurs résultats. Seuls comptent les participants ayant donné leur accord, sans les résultats hors protocole.</p>${tests.map(t => strip(t, retenus(g, t.id), g.length <= 20)).join('')}</section><section><h2>Avancement</h2>${C.g ? matrix(g) : matrixG(C.L, g)}</section>${msg()}`;
+${popChoix()}<p class="hx">Couleur : niveau de chaque participant, selon le barème de son genre. Triangle : médiane. À droite, les meilleurs résultats. Seuls comptent les participants ayant donné leur accord, sans les résultats hors protocole.${U.some(ona) ? ' Assis-debout et marche de 6 minutes : une seule grille, quelle que soit la population choisie.' : ''}</p>${U.map(t => strip(t, retenus(g, t.id), g.length <= 20)).join('')}</section><section><h2>Avancement</h2>${C.g ? matrix(g, U) : matrixG(C.L, g, U)}</section>${msg()}`;
   },
   membres() {
     const bp = P.qr?.kind === 'bil' && P.people.find(p => p.code === P.qr.id);
@@ -1248,15 +1286,16 @@ ${L.map(carte).join('') || '<p>Aucune Team dans ce groupe.</p>'}
 <div class="bar" style="margin-top:20px"><label>Nouvelle Team<input id="n-team" data-d="t" value="${esc(draft.t ?? '')}"></label><button class="p" data-a="newteam" ${P.gid ? '' : 'disabled'}>Créer la Team</button></div>${viergeView([P.gid])}</section>`;
   },
   tests() {
-    const t = test(P.ed || cur); if (!t) return `<section><h2>Liste des tests</h2><p>La base est vide.</p><button class="p" data-a="init">Créer les huit tests de départ</button>${msg()}</section>`;
+    const t = test(P.ed || cur); if (!t) return `<section><h2>Liste des tests</h2><p>La base est vide.</p><button class="p" data-a="init">Créer les tests de départ</button>${msg()}</section>`;
 // P.vue : '' fiche interactive (par défaut), 's' seuils des niveaux ; P.pap : mode impression (fiche ou seuils tels qu'imprimés)
     const S = P.vue === 's', vide = ficheVide(t), rien = S ? !aSeuils(t, 'lv') && !aSeuils(t, 'lvs') : vide, bt = (a, k, l, on) => `<button data-a="${a}" data-v="${k}" aria-pressed="${!!on}">${l}</button>`;
-    return `<section class="lte"><nav class="lt-t" aria-label="Choix du test">${tests.map(x => `<button data-a="ed" data-v="${esc(x.id)}" aria-pressed="${x === t}" title="${esc(x.n)}">${pic(x)}<span>${esc(court(x))}</span>${x.cons ? '' : '<small>à compléter</small>'}</button>`).join('')}</nav>
+    if (!lot().length || !lot().includes(t)) return `<section class="lte">${batChoix()}${ajoutOna()}<p>Aucun test dans cette batterie.</p>${msg()}</section>`;
+    return `<section class="lte">${batChoix()}${bat === 'staps' ? '' : ajoutOna()}<nav class="lt-t" aria-label="Choix du test">${lot().map(x => `<button data-a="ed" data-v="${esc(x.id)}" aria-pressed="${x === t}" title="${esc(x.n)}">${pic(x)}<span>${esc(court(x))}</span>${x.cons ? '' : '<small>à compléter</small>'}</button>`).join('')}</nav>
 <div class="cols"><div class="lt-m"><div role="group" aria-label="Contenu">${bt('fvue', '', 'Fiche du test', !S)}${bt('fvue', 's', 'Seuils des niveaux', S)}</div>
 <div role="group" aria-label="Mode">${bt('fmode', '', 'Mode interactif', !P.edit && !P.pap)}${bt('fmode', 'p', 'Mode impression', !P.edit && P.pap)}</div>
 <div role="group" aria-label="Actions du mode" class="am${t.id === 'nav' ? ' d' : ''}">${P.edit ? '' : P.pap ? embedded ? '' : `<button class="p ic" data-a="pfiche" ${rien ? 'disabled' : ''}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 8V3h10v5M7 17H3.5V8h17v9H17M7 13.5h10V21H7z"/></svg>Imprimer</button>` : `<button class="p" data-a="pres" ${rien ? 'disabled' : ''}>Plein écran</button>${t.id === 'nav' && !S ? '<button data-a="sopen">Bande-son</button>' : ''}`}</div>
 <div role="group" aria-label="Gestion"><button data-a="edit" aria-pressed="${!!P.edit}">${P.edit ? S ? 'Revenir aux seuils' : 'Revenir à la fiche' : 'Modifier'}</button><button data-a="newtest">Ajouter un test</button></div>${msg()}</div>
-<div class="${P.edit ? 'pan' : 'lt-f'}">${P.edit ? '' : S ? ficheS(t, !P.pap) : P.pap || vide ? ficheT(t) : `<div class="pl ins" role="region" aria-label="Mode interactif : ${esc(t.n)}">${presCorps(t)}</div>`}${P.edit && S ? `<h3>Seuils des niveaux : ${esc(t.n)}</h3><p>Chaque seuil s'enregistre quand vous quittez son champ.</p>${popChoix()}<p>Valeurs permettant de situer un niveau de performance : limite ${t.low ? 'haute' : 'basse'} de chaque niveau. ${pop === 'lvs' ? `${SRC_STAPS}. Seuils provisoires, calculés sur la base L3 2025.` : window.CP_LEVELS?.[t.id] ? `${srcGen(t)}. Seuils modifiables ici.` : 'Ce test n\'a pas de barème de départ : saisissez vos seuils quand vous aurez collecté assez de résultats.'}</p>${pop === 'lvs' ? collected(t) : ''}${['F', 'H'].map(x => `<div class="f lv"><b>${x === 'F' ? 'Femmes' : 'Hommes'}</b>${[0, 1, 2, 3].map(i => { const h = t[pop]?.[x]?.[i] || {}, z = v => fmt(v, t); return `<label>Niveau ${i + 2}<input id="lv-${x}${i}" data-lv="${x}${i}" autocomplete="off" value="${h.s != null ? esc(String(h.s).replace('.', ',')) : ''}" placeholder="${h.lo != null && h.hi != null ? `${z(h.lo)} à ${z(h.hi)}` : h.hi != null ? `${t.low ? '≥' : '≤'} ${z(h.hi)}` : h.lo != null ? `${t.low ? '<' : '>'} ${z(h.lo)}` : 'à saisir'}"></label>`; }).join('')}</div>`).join('')}` : ''}${P.edit && !P.vue ? `<p>Chaque texte s'enregistre quand vous quittez son champ. Une ligne qui commence par « • » devient un point de liste.</p><div class="f"><label>Nom du test<input id="t-n" data-t="n" value="${esc(t.n)}"></label><label>Unité<input id="t-u" data-t="u" value="${esc(t.u)}"></label><label>Nombre d'essais<select id="t-tr" data-t="tr">${opt(['1', '2', '3', ...(t.tr > 3 ? [String(t.tr)] : [])], String(t.tr))}</select></label><label>Meilleur résultat<select id="t-low" data-t="low">${opt([['', 'Le plus élevé'], ['1', 'Le plus bas']], t.low ? '1' : '')}</select></label><label>Capacité physique<input id="t-cap" data-t="cap" maxlength="60" value="${esc(capacite(t))}"></label><label>Place dans le bilan<select id="t-dom" data-t="dom">${opt([['', 'Hors bilan'], ...DOMS.map(d => [d, d])], t.dom || '')}</select></label></div>
+<div class="${P.edit ? 'pan' : 'lt-f'}">${P.edit ? '' : S ? ficheS(t, !P.pap) : P.pap || vide ? ficheT(t) : `<div class="pl ins" role="region" aria-label="Mode interactif : ${esc(t.n)}">${presCorps(t)}</div>`}${P.edit && S ? `<h3>Seuils des niveaux : ${esc(t.n)}</h3><p>Chaque seuil s'enregistre quand vous quittez son champ.</p>${ona(t) ? '' : popChoix()}<p>Valeurs permettant de situer un niveau de performance : limite ${t.low ? 'haute' : 'basse'} de chaque niveau. ${popDe(t) === 'lvs' ? `${SRC_STAPS}. Seuils provisoires, calculés sur la base L3 2025.` : window.CP_LEVELS?.[t.id] ? `${srcGen(t)}. Seuils modifiables ici.` : 'Ce test n\'a pas de barème de départ : saisissez vos seuils quand vous aurez collecté assez de résultats.'}</p>${popDe(t) === 'lvs' ? collected(t) : ''}${['F', 'H'].map(x => `<div class="f lv"><b>${x === 'F' ? 'Femmes' : 'Hommes'}</b>${[0, 1, 2, 3].map(i => { const h = t[popDe(t)]?.[x]?.[i] || {}, z = v => fmt(v, t); return `<label>Niveau ${i + 2}<input id="lv-${x}${i}" data-lv="${x}${i}" autocomplete="off" value="${h.s != null ? esc(String(h.s).replace('.', ',')) : ''}" placeholder="${h.lo != null && h.hi != null ? `${z(h.lo)} à ${z(h.hi)}` : h.hi != null ? `${t.low ? '≥' : '≤'} ${z(h.hi)}` : h.lo != null ? `${t.low ? '<' : '>'} ${z(h.lo)}` : 'à saisir'}"></label>`; }).join('')}</div>`).join('')}` : ''}${P.edit && !P.vue ? `<p>Chaque texte s'enregistre quand vous quittez son champ. Une ligne qui commence par « • » devient un point de liste.</p><div class="f"><label>Nom du test<input id="t-n" data-t="n" value="${esc(t.n)}"></label><label>Unité<input id="t-u" data-t="u" value="${esc(t.u)}"></label><label>Nombre d'essais<select id="t-tr" data-t="tr">${opt(['1', '2', '3', ...(t.tr > 3 ? [String(t.tr)] : [])], String(t.tr))}</select></label><label>Meilleur résultat<select id="t-low" data-t="low">${opt([['', 'Le plus élevé'], ['1', 'Le plus bas']], t.low ? '1' : '')}</select></label><label>Capacité physique<input id="t-cap" data-t="cap" maxlength="60" value="${esc(capacite(t))}"></label><label>Place dans le bilan<select id="t-dom" data-t="dom">${opt([['', 'Hors bilan'], ...DOMS.map(d => [d, d])], t.dom || '')}</select></label></div>
 <h3 style="margin-top:22px">Ce que voient les participants</h3>${champ(t, 'but', 'Objectif', 'Sous le nom du test, au moment de le choisir.')}${champ(t, 'cons', 'Consignes', "Après « Commencer le test », et derrière le bouton « i »." + (!window.CP_DESSINS?.[t.id] ? '' : illus(t) ? " Les dessins s'affichent à la place de ce texte." : net(t.cons) ? " Votre texte s'affiche à la place des dessins." : ''))}${window.CP_DESSINS?.[t.id] && net(t.cons) && !dOrig(t) ? `<p><button data-a="ill">${t.ill ? 'Afficher mon texte' : 'Afficher les dessins'}</button></p>` : ''}${champ(t, 'stop', 'Règles de validation', 'Sous le bouton de validation, pendant le test.')}
 <h3 style="margin-top:22px">Reste de la fiche, visible seulement ici</h3>${PF.filter(([k]) => !['but', 'cons', 'stop', ...MASQ].includes(k)).map(([k, l]) => champ(t, k, l)).join('')}<div class="row" style="margin-top:14px">${sure(['rmtest', t.id], 'Retirer ce test', 'Confirmer le retrait')}</div>` : ''}</div></div></section>`;
   },
@@ -1500,6 +1539,9 @@ const A = {
   erep(v) { clear(); if (aLire('erep', v)) return; const f = etat(me, test(cur)) === 'fait'; A.ego(v); if (f && ess) A.eredo(); },
   eredo() { ess = { ...ess, t: ess.t.map(() => null), v: null, rid: null, t0: 0, el: 0, n: 0 }; awake(false); }, equit() { if (ess.t.includes(null) && (ess.t0 || ess.el || ess.n) && !confirmed('equit', '1')) return; ess = null; awake(false); clear(); },
   eqgo() { ess.t0 = performance.now(); awake(true); essChrono(); },
+  tmadj(v) { ess.v = Math.min(59, Math.max(0, (ess.v || 0) + +v)); },
+  async tmok() { await essPut(ess.n * 60 + (ess.v || 0)); },
+  leplus() { ess.n++; navigator.vibrate?.(25); },
   eqperte() { ess.el += performance.now() - ess.t0; ess.t0 = 0; ess.n++; navigator.vibrate?.(60); },
   eqmoins() { ess.n = Math.max(0, ess.n - 1); },
   async eqfix(v) { await essSet(0, Math.max(0, ess.t[0] + +v), null); },
@@ -1611,7 +1653,9 @@ const A = {
   async trenew(v) { if (!confirmed('trenew', v)) return; const t = P.teams.find(x => x.id === v), old = t.key; t.key = code22(); await syncTeam(t); await db.patch('teams/' + v, { key: t.key }); await db.del('teamAccess/' + old); delete P.te?.[v]; note = "Nouveau QR créé. L'ancien ne fonctionne plus."; },
   async trm(v) { if (!confirmed('trm', v)) return; const t = P.teams.find(x => x.id === v); await oteTeam(t); note = 'Team supprimée. Les résultats sont conservés.'; },
   async init() { for (const [id, t] of Object.entries(TESTS)) await db.set('tests/' + id, t); await loadTests(); },
-  async newtest() { const id = code22(), t = T('Nouveau test', 's', 0, false, 1, Math.max(0, ...tests.map(x => x.rank)) + 1); await db.set('tests/' + id, t); tests.push({ ...t, id }); P.ed = id; P.vue = ''; P.pap = false; P.edit = true; },
+  async addona() { for (const id of manque()) await db.set('tests/' + id, TESTS[id]); await loadTests(); bat = 'onaps'; P.ed = 'ass'; P.vue = ''; P.edit = false; note = 'Tests ajoutés.'; },
+  bat(v) { bat = v; note = ''; if (lot().length && !lot().some(t => t.id === (P.ed || cur))) P.ed = lot()[0]?.id || ''; P.edit = false; },
+  async newtest() { const id = code22(), t = T('Nouveau test', 's', 0, false, 1, Math.max(0, ...tests.map(x => x.rank)) + 1); await db.set('tests/' + id, t); tests.push({ ...t, id }); bat = ''; P.ed = id; P.vue = ''; P.pap = false; P.edit = true; },
   async rmtest(v) { if (!confirmed('rmtest', v)) return; await db.del('tests/' + v); tests = tests.filter(t => t.id !== v); P.ed = ''; cur = tests[0]?.id || ''; note = 'Test retiré du catalogue. Les résultats déjà saisis ne sont pas effacés.'; },
   async rmarch(v) { if (!confirmed('rmarch', v)) return; await db.del('archives/' + v); P.archives = P.archives.filter(a => a.id !== v); if (P.archives.length) await publishRef(); else if (db.demo && window.CP_REF) await db.set('refs/base', window.CP_REF); else await db.del('refs/base'); note = 'Fichier retiré de la base.'; },
   vu() { ls.set('cp-inst', '1'); },
@@ -1654,9 +1698,9 @@ document.addEventListener('change', e => {
     await publish(); });
   else if (d.m) later(async () => { me[d.m] = x.type === 'checkbox' ? x.checked : x.value; await db.patch('profiles/' + me.code, { [d.m]: me[d.m] }); });
   else if (d.lv) { const t = test(P.ed || cur), v = num(x.value), S = d.lv[0], i = +d.lv[1]; if (x.value.trim() && v === null) { say('Entrez un nombre.'); return; }
-    const L = JSON.parse(JSON.stringify(t[pop] || {})); L[S] ??= [{}, {}, {}, {}]; if (v === null) delete L[S][i].s; else L[S][i].s = v;
+    const k0 = popDe(t), L = JSON.parse(JSON.stringify(t[k0] || {})); L[S] ??= [{}, {}, {}, {}]; if (v === null) delete L[S][i].s; else L[S][i].s = v;
     const e = L[S].map(h => h.s).filter(h => h != null); if (e.some((h, k) => k && (t.low ? h >= e[k - 1] : h <= e[k - 1]))) { say(`Seuil non enregistré : les seuils doivent ${t.low ? 'diminuer' : 'augmenter'} du niveau 2 au niveau 5.`); return; }
-    t[pop] = L; db.patch('tests/' + t.id, { [pop]: L }); say('Seuil enregistré.'); }
+    t[k0] = L; db.patch('tests/' + t.id, { [k0]: L }); say('Seuil enregistré.'); }
   else if (d.t === 'dom') later(async () => { const t = test(P.ed || cur), o = tests.find(y => y !== t && x.value && y.dom === x.value); if (o) { o.dom = ''; await db.patch('tests/' + o.id, { dom: '' }); note = `« ${o.n} » ne figure plus dans le bilan.`; } t.dom = x.value; await db.patch('tests/' + t.id, { dom: t.dom }); });
   else if (d.t) { const t = test(P.ed || cur); t[d.t] = d.t === 'tr' ? +x.value : d.t === 'low' ? !!x.value : x.value.slice(0, 5000); db.patch('tests/' + t.id, { [d.t]: t[d.t] }); say('Enregistré.'); }
   else if (x.id === 'csvfile') { if (x.files[0]) later(() => importCsv(x.files[0])); }

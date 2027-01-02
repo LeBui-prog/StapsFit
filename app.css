@@ -395,3 +395,10 @@ nav.four.nt{grid-template-columns:repeat(3,minmax(0,1fr));max-width:560px}.tinf{
 .qav button{flex:none;color:var(--ink)}.qav .qfe{width:44px;padding:0;display:grid;place-items:center;border:0;background:none;color:inherit}.qfe svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round}.qens{padding-bottom:calc(96px + env(safe-area-inset-bottom))}
 /* Questionnaires : renommer ou effacer une version */
 .qtop .row{margin:0;justify-content:flex-end}.qvr{margin:0 0 18px;padding:16px 18px;border:2px solid var(--ink);border-radius:14px}.qvr.x{border-color:var(--red)}.qvr p{margin:0 0 10px;max-width:82ch}.qvr label{display:block;font-weight:600;max-width:520px}.qvr input{width:100%;margin-top:6px}.qvr .msg{margin:8px 0}.qvr .msg:empty{display:none}.qvr .row{margin:12px 0 0}button.sup{background:#b3122f;border-color:#b3122f;color:#fff}@media(max-width:619px){.qtop .row{justify-content:flex-start}}
+
+.lte .bat{margin:0 auto 12px;width:max-content;max-width:100%}
+
+.tmr input{width:100%;height:44px;accent-color:var(--red)}.tmr span{display:flex;justify-content:space-between;color:var(--mut);font-size:14px}.tmr i{font-style:normal}
+/* Batteries de tests (mise à jour 88) */
+.batt{margin:26px 0 2px}.lte .ona{margin:0 auto 12px;width:max-content;max-width:100%}
+@media(min-width:1181px) and (max-width:1500px){.lt-t:has(button:nth-child(9)){gap:4px}.lt-t:has(button:nth-child(9)) button{flex-direction:column;gap:2px;padding:5px 2px;font-size:13.5px}.lt-t:has(button:nth-child(9)) .pic{width:24px;height:24px}}
