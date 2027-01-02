@@ -247,6 +247,11 @@ function suivre() {
     if (neuf.length) { P.tard = false; publish().catch(e => say(errTxt(e))); if (!sonOn()) sonne(); }   // pas de bip par-dessus la bande-son
     if (P.tab === 'records' && !son && !draft.sure) draw(); else profAlerte();
   }, () => { suivi = null; });
+  // Copies de l'évaluation : même principe. La page n'est pas redessinée pendant une confirmation, une modification ou la lecture d'une copie ; le tableau suit au geste suivant.
+  db.watch('eval', L => {
+    const par = {}; for (const x of L) (par[x.path.split('/')[1]] ??= {})[x.id] = x; const S = () => P.people.map(p => Object.keys(p.ev)).join(), a = S(); for (const p of P.people) p.ev = par[p.code] || {}; P.evko = 0;
+    if (a !== S() && view() === 'prof' && P.tab === 'resultats' && P.rv === 'q' && !P.cop && !draft.sure && !busy && !son && document.activeElement?.tagName !== 'SELECT') draw();
+  }, () => { P.evko = 1; if (view() === 'prof' && P.tab === 'resultats' && P.rv === 'q') draw(); });
 }
 function profAlerte() {   // bandeau hors de la page, pour ne pas interrompre une saisie ; il attend la fin de la bande-son
   let e = $('#al'); if (!e) { e = document.createElement('div'); e.id = 'al'; e.setAttribute('role', 'status'); document.body.append(e); }
@@ -671,7 +676,7 @@ const evEtatQ = (r, x) => { const n = evRep({ r }, x).filter(i => i >= 0).length
 // Ordre des questions et des réponses propre à chaque étudiant, calculé d'après son code : le même s'il recharge la page. La copie garde les numéros d'origine.
 const evOrdre = (n, cle) => { let h = 2166136261; for (const c of cle) h = Math.imul(h ^ c.charCodeAt(0), 16777619); const o = Array.from({ length: n }, (_, i) => i);
   for (let i = n - 1; i > 0; i--) { h = h + 0x6D2B79F5 | 0; let t = Math.imul(h ^ h >>> 15, 1 | h); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; const j = ((t ^ t >>> 14) >>> 0) % (i + 1); [o[i], o[j]] = [o[j], o[i]]; } return o; };
-const evQs = z => evOrdre(z.qs.length, qz.who + z.id).map(i => z.qs[i]), evIci = () => evQs(evZ(qz.id))[qz.i], evMel = (x, k) => evOrdre(k ? x.l.length : x.c.length, qz.who + x.id + (k || ''));
+const evQs = z => evOrdre(z.qs.length, qz.who + z.id).map(i => z.qs[i]), evIci = () => evQs(evZ(qz.id))[qz.i], evMel = (x, k) => evVF(x) ? [0, 1] : evOrdre(k ? x.l.length : x.c.length, qz.who + x.id + (k || ''));
 const evCle = (c, id) => `cp-ev-${id}-${c}`, evGarde = () => ls.set(evCle(qz.who, qz.id), JSON.stringify({ i: qz.i, r: qz.r }));   // une page rechargée ne perd pas la copie
 const evFaites = (r, z) => z.qs.filter(x => evEtatQ(r, x) === 2).length;
 const evCarte = () => evSeries(evs()).map(v => {
@@ -687,7 +692,7 @@ const evCorr = (d, z) => z.qs.map((x, k) => { if (x.l) return evCorrA(d, x, k); 
 // Relier : tests à gauche, capacités à droite, mêmes hauteurs de ligne dans chaque colonne, donc les traits se placent en pourcentage sans rien mesurer
 const evY = (i, n) => (i + .5) / n * 100, evTrait = (a, b, c = '') => `<path class="${c}" d="M0 ${a}C45 ${a} 55 ${b} 100 ${b}"/>`;
 const evLier = (x, rp) => { const nl = x.l.length, nc = x.c.length, t = qz.tl, c = qz.tc, G = evMel(x, 'l'), D = evMel(x);
-  return `<p class="mu">Touchez un test puis sa capacité, ou tracez le trait. Une capacité peut servir plusieurs fois.</p><div class="lie ${t != null ? 'vise' : ''}"><div>${G.map(i => [x.l[i], i]).map(([l, i]) => `<button type="button" id="lg-${i}" data-a="evlg" data-v="${i}" class="${rp[i] >= 0 ? 'on' : ''}" aria-pressed="${t === i}" aria-label="${esc(l.n)}, ${rp[i] >= 0 ? 'relié à ' + esc(x.c[rp[i]]) : 'pas encore relié'}"><span>${evPic(l.i)}<b>${esc(l.n)}</b></span><i></i></button>`).join('')}</div><svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">${rp.map((k, i) => k < 0 ? '' : evTrait(evY(G.indexOf(i), nl), evY(D.indexOf(k), nc), `t${k} ${t === i ? 'vu' : ''}`)).join('')}<path id="fil" d=""/></svg><div>${D.map(k => [x.c[k], k]).map(([n, k]) => `<button type="button" id="ld-${k}" data-a="evld" data-v="${k}" class="t${k} ${rp.includes(k) ? 'on' : ''}" aria-pressed="${c === k}"><i></i><span><b>${esc(n)}</b></span></button>`).join('')}</div></div>`; };
+  return `<p class="mu">Touchez un test puis sa capacité, ou tracez le trait. Une capacité peut servir plusieurs fois.</p><div class="lie ${t != null ? 'vise' : ''}"><div>${G.map(i => [x.l[i], i]).map(([l, i]) => `<button type="button" id="lg-${i}" data-a="evlg" data-v="${i}" class="${rp[i] >= 0 ? 'on' : ''}" aria-pressed="${t === i}" aria-label="${esc(l.n)}, ${rp[i] >= 0 ? 'relié à ' + esc(x.c[rp[i]]) : 'pas encore relié'}"><span>${l.i ? evPic(l.i) : ''}<b>${esc(l.n)}</b></span><i></i></button>`).join('')}</div><svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">${rp.map((k, i) => k < 0 ? '' : evTrait(evY(G.indexOf(i), nl), evY(D.indexOf(k), nc), `t${k} ${t === i ? 'vu' : ''}`)).join('')}<path id="fil" d=""/></svg><div>${D.map(k => [x.c[k], k]).map(([n, k]) => `<button type="button" id="ld-${k}" data-a="evld" data-v="${k}" class="t${k} ${rp.includes(k) ? 'on' : ''}" aria-pressed="${c === k}"><i></i><span><b>${esc(n)}</b></span></button>`).join('')}</div></div>`; };
 // Icônes des tests absents de l'appli
 const EVP = { souplesse: '<circle cx="13" cy="24" r="4"/><path d="M33 42V21c0-8-11-9-16-1M21 20l-3 17M26 42h13"/>', lever: '<path d="M10 8v34M10 26h16v16M37 40V10M30 17l7-7 7 7"/>', plaques: '<circle cx="12" cy="31" r="7"/><circle cx="36" cy="31" r="7"/><path d="M13 17c6-8 15-8 21 0M35 8v9h-9"/>', marche: '<circle cx="26" cy="8" r="4"/><path d="M25 15l-3 13 8 6 2 9M22 28l-4 8-7 6M24 18l-8 5-2 6M25 18l5 6 7 2"/>' };
 const evPic = id => EVP[id] ? `<svg class="pic" viewBox="0 0 48 48" aria-hidden="true">${EVP[id]}</svg>` : pic({ id });
@@ -709,10 +714,10 @@ const evView = () => {
   const jauge = `<div class="qj" aria-hidden="true">${Q.map((y, k) => `<i class="${evEtatQ(qz.r, y) === 2 ? 'on' : ''} ${k === qz.i ? 'ici' : ''}"></i>`).join('')}</div>`;
   if (!x) { const f = evFaites(qz.r, z); return `<div class="live qz">${haut(nomOuNum(p))}${jauge}<h2>${f === n ? 'Toutes les questions ont une réponse' : `${n - f} question${n - f > 1 ? 's' : ''} à compléter`}</h2><p>Touchez une question pour la relire. Après l'envoi, vos réponses ne peuvent plus être modifiées. Votre enseignant verra votre nom et votre note.</p><ol class="rl">${Q.map((y, k) => `<li><button data-a="evi" data-v="${k}"><b>${k + 1}</b><span>${esc(y.q)}<small class="${evEtatQ(qz.r, y) === 2 ? '' : 'off'}">${['Sans réponse', 'Incomplet', 'Répondu'][evEtatQ(qz.r, y)]}</small></span></button></li>`).join('')}</ol>${msg()}<button class="p go" data-a="evok" ${Q.some(y => evEtatQ(qz.r, y)) ? '' : 'disabled'}>${qz.sur ? "Confirmer l'envoi" : 'Envoyer mes réponses'}</button></div>`; }
   const rp = x.l && evRep({ r: qz.r }, x);
-  return `<div class="live qz">${haut(nomOuNum(p))}${jauge}<p class="qn">Question ${qz.i + 1} sur ${n}</p><fieldset><legend>${esc(x.q)}</legend>${x.l ? '' : '<p class="mu">Cochez toutes les bonnes réponses, et seulement celles-ci.</p>'}${x.l ? evLier(x, rp) : evMel(x).map(i => `<label class="rc"><input type="checkbox" id="ev-${i}" name="ev" data-ev="${i}" ${qz.r[x.id]?.includes(i) ? 'checked' : ''}><span>${x.ic ? evPic(x.ic[i]) : ''}${esc(x.c[i])}</span></label>`).join('')}</fieldset><div class="q duo2"><button data-a="evi" data-v="${qz.i - 1}" ${qz.i ? '' : 'disabled'}>Précédente</button><button class="p" data-a="evi" data-v="${qz.i + 1}">${qz.i === n - 1 ? 'Relire et envoyer' : 'Suivante'}</button></div></div>`;
+  return `<div class="live qz">${haut(nomOuNum(p))}${jauge}<p class="qn">Question ${qz.i + 1} sur ${n}</p><fieldset><legend>${esc(x.q)}</legend>${x.l ? '' : `<p class="mu">${x.u ? 'Choisissez la bonne réponse.' : 'Cochez toutes les bonnes réponses, et seulement celles-ci.'}</p>`}${x.l ? evLier(x, rp) : evMel(x).map(i => `<label class="rc"><input type="${x.u ? 'radio' : 'checkbox'}" id="ev-${i}" name="ev" data-ev="${i}" ${qz.r[x.id]?.includes(i) ? 'checked' : ''}><span>${x.ic?.[i] ? evPic(x.ic[i]) : ''}${esc(x.c[i])}</span></label>`).join('')}</fieldset><div class="q duo2"><button data-a="evi" data-v="${qz.i - 1}" ${qz.i ? '' : 'disabled'}>Précédente</button><button class="p" data-a="evi" data-v="${qz.i + 1}">${qz.i === n - 1 ? 'Relire et envoyer' : 'Suivante'}</button></div></div>`;
 };
 const evOuvre = (c, id) => { let o = null; try { o = JSON.parse(ls.get(evCle(c, id))); } catch (e) { /* pas de copie en cours */ } qz = { id, who: c, i: Math.min(o?.i || 0, evZ(id).qs.length), r: o?.r || {} }; };
-const evPublic = ({ id, q, c, ic, l, p, ok, x }, corr) => ({ id, q, c, ...(ic ? { ic } : {}), ...(l ? { l } : {}), ...(p ? { p } : {}), ...(corr ? { ok, x: x || '' } : {}) });   // ce que voient les étudiants
+const evPublic = ({ id, q, c, ic, l, p, u, ok, x }, corr) => ({ id, q, c, ...(u ? { u } : {}), ...(ic ? { ic } : {}), ...(l ? { l } : {}), ...(p ? { p } : {}), ...(corr ? { ok, x: x || '' } : {}) });   // ce que voient les étudiants
 Object.assign(A_EVAL, {
   eval(v) { clear(); fi = false; if (enTeam()) qz = { id: v, who: '' }; else evOuvre(me.code, v); scrollTo(0, 0); },
   evqui(v) { const id = evDe(mates.find(p => p.code === v), evSer(evZ(qz.id))).id; clear(); evOuvre(v, id); scrollTo(0, 0); },
@@ -723,7 +728,7 @@ Object.assign(A_EVAL, {
   evcorr(v) { clear(); qz = { id: v, corr: 1 }; scrollTo(0, 0); },
   async evok() {
     const id = qz.id; if (evZ(id)?.s !== 1) { note = "L'évaluation est fermée."; return; }
-    if (!qz.sur) { qz.sur = 1; return; }
+    if (!qz.sur) { qz.sur = 1; note = "Vos réponses ne sont pas encore envoyées : touchez « Confirmer l'envoi »."; return; }
     const p = enTeam() ? mates.find(x => x.code === qz.who) : me, d = { r: qz.r, at: Date.now(), by: enTeam() ? 'team' : 'individuel' };
     
     // Envoi confirmé par le serveur avant d'effacer la copie gardée sur l'appareil
@@ -732,13 +737,12 @@ Object.assign(A_EVAL, {
   },
   // Ouvre ou ferme ensemble tous les questionnaires de la série
   async evouv(v) {
-    const Z = evLot(), g = P.groups.find(x => x.id === v), ferme = Z.some(z => g.ev[z.id]?.s === 1), at = Date.now();
+    const Z = evLot(), g = P.groups.find(x => x.id === v), ferme = Z.some(z => g.ev[z.id]?.s === 1), at = Date.now(), vide = Z.find(z => !z.qs.length); if (vide && !ferme) { note = `${vide.n} n'a aucune question : complétez-le ou retirez-le avant d'ouvrir.`; return; } if (P.qd) { note = "Une question est en cours de modification dans l'onglet Questionnaires : enregistrez-la ou annulez d'abord."; return; }
     const ev = { ...g.ev, ...Object.fromEntries(Z.map(z => [z.id, { s: ferme ? 2 : 1, n: z.n, t: z.t || '', ...(z.v ? { v: z.v } : {}), at, qs: z.qs.map(y => evPublic(y, ferme)) }])) }, evq = ferme ? g.evq : { ...g.evq, ...evRepart(g, Z.map(z => z.id)) };
     await db.pose('stats/' + g.pub, { ev, evq, name: g.name }); g.ev = ev; g.evq = evq; note = '';
   },
   evser(v) { P.es = v; P.ez = P.cop = ''; note = ''; },
   evz(v) { P.ez = v; P.cop = ''; note = ''; },
-  async evsup(v) { if (!confirmed('evsup', v)) return; const Z = evLot(); if (evPris(Z)) { note = `${v} est ouvert ou a déjà des copies : il n'est pas retiré.`; return; } await db.tx(Z.map(z => ['quiz/' + z.id, null])); P.quiz = P.quiz.filter(z => !Z.includes(z)); P.es = P.ez = ''; note = `${v} : retiré.`; },
   rvue(v) { P.rv = v; P.cop = ''; note = ''; }, evcop(v) { P.cop = P.cop === v ? '' : v; },
   async evrep(v) { if (!confirmed('evrep', v)) return; const p = P.people.find(x => x.code === v); const id = evCopie(p).id; await db.del(`profiles/${v}/eval/${id}`); delete p.ev[id]; P.cop = ''; note = `${qui(p)} peut repasser l'évaluation si elle est ouverte.`; },
   evcsv() {
@@ -775,19 +779,146 @@ async function evImport(f) {
 const evParLigne = (x, k, D) => { const n = D.length, A = D.map(d => evRep(d, x)), T = x.l.map((_, i) => A.filter(a => a[i] === x.ok[i]).length), J = D.filter(d => evPts(d, x)).length, pc = Math.round(J / n * 100);
   return `<details class="rq" open><summary><span class="t"><b>${k + 1}. ${esc(x.q)}</b></span><span class="bq" aria-hidden="true"><i style="width:${pc}%"></i></span><span class="big">${pc} %<small>${J} sur ${n}</small></span></summary><ul class="pl2">${x.l.map((l, i) => { const E = [...new Set(A.map(a => a[i]))].map(j => [j === x.ok[i] || j < 0 ? 0 : A.filter(a => a[i] === j).length, x.c[j]]).sort((a, b) => b[0] - a[0])[0]; return `<li><span><b>${esc(l.n)}</b><small>${esc(x.c[x.ok[i]])}</small></span><span class="bq" aria-hidden="true"><i style="width:${T[i] / n * 100}%"></i></span><span class="ps1"><b>${T[i]} sur ${n}</b>${E[0] > 1 ? `<small>Erreur fréquente\u00a0: ${esc(E[1])}</small>` : ''}</span></li>`; }).join('')}</ul></details>`; };
 const evProf = C => {
-  const Z = evLot(), imp = `<label class="imq">Importer un questionnaire<input type="file" id="evfile" accept=".json,application/json"></label>`;
-  if (!Z.length) return `<section><h2>Évaluation</h2><p>Aucun questionnaire pour le moment.</p>${imp}${msg()}</section>`;
+  const Z = evLot();
+  if (!Z.length) return `<section><h2>Évaluation</h2><p>Aucun questionnaire pour le moment.</p><p><button class="p" data-a="qvoir">Aller aux questionnaires</button></p>${msg()}</section>`;
   const v = evSer(Z[0]), S = evSeries(P.quiz), plus = Z.length > 1, G = evGens(C), R0 = G.filter(evCopie), N = R0.map(p => { const z = evCopie(p); return evNote(p.ev[z.id], z); }), n0 = R0.length, moy = a => un(a.reduce((x, y) => x + y, 0) / a.length);
-  const inter = `${S.length > 1 ? `<div class="pop" role="group" aria-label="Questionnaire">${S.map(y => `<button data-a="evser" data-v="${esc(y)}" aria-pressed="${y === v}">${esc(y)}</button>`).join('')}</div>` : ''}<section class="lk"><h2>${esc(v)}</h2><p>${plus ? `Activez l'interrupteur pour ouvrir l'évaluation au groupe. Les ${Z.length} questionnaires s'ouvrent ensemble et sont répartis entre les membres de chaque Team.` : "Activez l'interrupteur pour ouvrir ce questionnaire au groupe, dans les applis individuelle et Team."} Quand vous le désactivez, chaque étudiant voit sa note et la correction.</p><div class="sws">${C.G.map(g => { const e = Z.map(z => g.ev[z.id]?.s || 0), o = e.includes(1); return `<button class="sw" role="switch" aria-checked="${o}" data-a="evouv" data-v="${esc(g.id)}"><i aria-hidden="true"></i><span><b>${esc(g.name)}</b><small>${o ? 'Ouvert' : e.includes(2) ? 'Fermé, correction visible' : 'Pas encore ouvert'}</small></span></button>`; }).join('')}</div></section>`;
-  const fin = `<section><h2>Questionnaires</h2>${imp}<p>${sure(['evsup', v], `Retirer ${esc(v)}`, 'Confirmer le retrait')}</p></section>`;
+  const inter = ligne2(S.length > 1 ? `<select id="rser" aria-label="Évaluation">${opt(S, v)}</select>` : `<h2>${esc(v)}</h2>`, "Activez pour ouvrir l'évaluation. La fermer affiche les notes aux étudiants.", C.G.map(g => { const e = Z.map(z => g.ev[z.id]?.s || 0), o = e.includes(1); return `<button class="sw" role="switch" aria-checked="${o}" data-a="evouv" data-v="${esc(g.id)}"><i aria-hidden="true"></i><span><b>${esc(g.name)}</b><small>${o ? 'Ouvert' : e.includes(2) ? 'Fermé, corrigé' : 'Pas ouvert'}</small></span></button>`; }).join(''), '<button data-a="qvoir">Questions</button>');
+  const fin = '';
   if (!G.length) return inter + msg() + fin;
-  const kp = `<section><h2>${C.g ? 'Notes du groupe' : `Notes de la promotion ${C.y}`}</h2><div class="kp"><div><div class="big">${n0} sur ${G.length}</div>copies reçues</div><div><div class="big">${n0 ? moy(N) : '–'}</div>moyenne sur 20</div>${plus && n0 ? Z.map(z => { const a = R0.filter(p => evCopie(p) === z).map(p => evNote(p.ev[z.id], z)); return `<div><div class="big">${a.length ? moy(a) : '–'}</div>moyenne, ${esc(z.n)}</div>`; }).join('') : ''}<div><div class="big">${n0 ? `${un(Math.min(...N))} à ${un(Math.max(...N))}` : '–'}</div>de la plus basse à la plus haute</div></div>`;
+  const kp = `<section><h2>${C.g ? 'Notes du groupe' : `Notes de la promotion ${C.y}`}</h2><div class="kp kl"><div><div class="big">${n0} sur ${G.length}</div>copies reçues</div><div><div class="big">${n0 ? moy(N) : '–'}</div>moyenne sur 20</div>${plus && n0 ? Z.map(z => { const a = R0.filter(p => evCopie(p) === z).map(p => evNote(p.ev[z.id], z)); return `<div><div class="big">${a.length ? moy(a) : '–'}</div>moyenne, ${esc(z.n)}</div>`; }).join('') : ''}<div><div class="big">${n0 ? `${un(Math.min(...N))} à ${un(Math.max(...N))}` : '–'}</div>de la plus basse à la plus haute</div></div>`;
   const nc = 5 + (C.g ? 0 : 1) + (plus ? 1 : 0);
   const tab = `<div class="scroll"><table class="mx ev"><thead><tr>${C.g ? '' : '<th>Groupe</th>'}<th>Étudiant</th><th>Team</th>${plus ? '<th>Questionnaire</th>' : ''}<th>Note</th><th>Questions justes</th><th>Copie</th></tr></thead><tbody>${G.map(p => { const g = C.G.find(g => g.id === p.group), z = evCopie(p), d = z && p.ev[z.id], q = z || evDe(p, v, g); return `<tr>${C.g ? '' : `<td class="qui">${esc(g.name)}</td>`}<td class="qui"><b>${esc(nomOuNum(p))}</b></td><td>${esc(evTeam(p)) || '–'}</td>${plus ? `<td>${q ? esc(q.n) : '–'}</td>` : ''}${d ? `<td><b>${un(evNote(d, z))}</b></td><td>${z.qs.filter(x => evPts(d, x)).length} sur ${z.qs.length}</td><td><button data-a="evcop" data-v="${esc(p.code)}" aria-expanded="${P.cop === p.code}">${P.cop === p.code ? 'Fermer' : 'Voir'}</button></td>` : '<td colspan="3" class="nr">Pas encore de copie</td>'}</tr>${d && P.cop === p.code ? `<tr class="cp"><td colspan="${nc}"><div class="ecs">${evCorr(d, z)}</div>${sure(['evrep', p.code], 'Effacer cette copie et faire repasser', 'Confirmer : effacer la copie')}</td></tr>` : ''}`; }).join('')}</tbody></table></div>${msg()}${embedded ? '' : '<p><button data-a="evcsv">Télécharger les notes (CSV)</button></p>'}</section>`;
   const z = Z.find(z => z.id === P.ez) || Z[0], R = G.filter(p => p.ev[z.id]), n = R.length, choixQ = plus ? `<div class="pop" role="group" aria-label="Questionnaire">${Z.map(y => `<button data-a="evz" data-v="${esc(y.id)}" aria-pressed="${y === z}">${esc(y.n)}</button>`).join('')}</div>` : '';
   const parQ = n0 ? `<section><h2>Réussite par question</h2>${choixQ}${!n ? '<p>Aucune copie pour ce questionnaire.</p>' : z.qs.map((x, k) => { if (x.l) return evParLigne(x, k, R.map(p => p.ev[z.id])); const j = R.filter(p => evPts(p.ev[z.id], x)).length, pc = Math.round(j / n * 100); return `<details class="rq"><summary><span class="t"><b>${k + 1}. ${esc(x.q)}</b></span><span class="bq" aria-hidden="true"><i style="width:${pc}%"></i></span><span class="big">${pc} %<small>${j} sur ${n}</small></span></summary><ul>${x.c.map((c, i) => { const y = R.filter(p => evRep(p.ev[z.id], x).includes(i)).length; return `<li class="${x.ok.includes(i) ? 'b' : ''}"><span>${esc(c)}${x.ok.includes(i) ? '<small>Bonne réponse</small>' : ''}</span><b>${y} choix</b></li>`; }).join('')}</ul></details>`; }).join('')}</section>` : '';
-  return inter + kp + tab + parQ + fin;
+  return inter + (P.evko ? '<p class="msg off">Les copies ne peuvent pas être lues en ce moment. Vérifiez le réseau et que les dernières règles Firebase sont publiées, puis rechargez la page.</p>' : '') + kp + tab + parQ + fin;
 };
+// ---- onglet Questionnaires (Prof) : consulter, modifier, organiser ----
+// Type d'une question : l (association), v (vrai ou faux), u (une seule bonne réponse), sinon plusieurs. Champ u: 1 pour u et v.
+const QTY = { m: 'Plusieurs réponses', u: 'Une seule réponse', v: 'Vrai ou faux', l: 'Relier' }, evVF = x => !!x.u && x.c.join() === 'Vrai,Faux', evTy = x => x.l ? 'l' : evVF(x) ? 'v' : x.u ? 'u' : 'm';
+const qId = () => 'q' + Array.from(crypto.getRandomValues(new Uint8Array(9)), b => (b % 36).toString(36)).join('');
+const qZ = () => { const Z = evLot(); return Z.find(z => z.id === P.qn) || Z[0]; }, qX = () => { const z = qZ(); return z?.qs.find(x => x.id === P.qi) || z?.qs[0]; };
+// Même question dans deux questionnaires (les identifiants diffèrent, le contenu est le même) : une seule modification pour les deux
+const qSig = x => JSON.stringify([x.q, x.c, x.l || 0, x.ok, x.x || '', x.p || 1, x.u || 0]), qOu = x => Object.fromEntries(evLot().map(z => [z.id, z.qs.find(y => y === x) || z.qs.find(y => qSig(y) === qSig(x))]).filter(a => a[1]).map(([i, y]) => [i, y.id]));
+// Ouverte à un groupe : lecture seule. Des copies reçues : textes et corrigé seulement, la structure des copies ne doit plus bouger.
+const qOuv = () => P.groups.filter(g => evLot().some(z => g.ev[z.id]?.s === 1)), qCop = () => P.people.filter(p => evLot().some(z => p.ev[z.id])).length, qFige = () => qOuv().length ? 2 : qCop() ? 1 : 0;
+const qIc = () => { const D = {}; for (const z of P.quiz) for (const x of z.qs) { x.ic?.forEach((i, k) => { if (i) D[x.c[k]] = i; }); x.l?.forEach(l => { if (l.i) D[l.n] = l.i; }); } return D; };
+const qDraft = (x, src) => { const d = { src, dans: x ? Object.keys(src) : [qZ().id], q: x?.q || '', x: x?.x || '', p: x?.p || 1, ty: x ? evTy(x) : 'm', L: [], C: [], R: [] };
+  if (x?.l) { d.C = x.c.map(t => ({ t })); d.R = x.l.map((l, i) => ({ t: l.n, i: l.i || '', k: x.ok[i] })); } else if (x) d.L = x.c.map((t, i) => ({ t, i: x.ic?.[i] || '', ok: x.ok.includes(i) })); else d.L = [{ t: '', ok: false }, { t: '', ok: false }, { t: '', ok: false }];
+  return d; };
+const qNet = d => { const { o, sig, ...r } = d; return JSON.stringify(r); }, qSale = () => P.qd && qNet(P.qd) !== P.qd.o, qLibre = () => { if (!qSale()) { P.qd = null; return true; } note = "Enregistrez ou annulez d'abord la modification en cours."; return false; };
+const qOuvre = (x, src) => { P.qd = qDraft(x, src); P.qd.F = qFige(); P.qd.o = qNet(P.qd); note = ''; };
+// Brouillon → question, ou message si elle est incomplète
+function qFait(d) {
+  const net = t => t.replace(/\s+/g, ' ').trim(), D = qIc(), b = { q: net(d.q), x: net(d.x), ...(+d.p > 1 ? { p: +d.p } : {}) };
+  if (!b.q) return "Écrivez l'énoncé de la question.";
+  if (!d.dans.length) return 'Choisissez au moins un questionnaire.';
+  const double = L => new Set(L.map(t => t.toLowerCase())).size < L.length;
+  if (d.ty === 'l') {
+    const C = d.C.map(c => net(c.t)), R = d.R.map(r => ({ ...r, t: net(r.t) }));
+    if (C.length < 2 || R.length < 2 || [...C, ...R.map(r => r.t)].some(t => !t)) return 'Il faut au moins deux éléments remplis dans chaque colonne.';
+    if (double(C) || double(R.map(r => r.t))) return 'Deux éléments portent le même texte.';
+    if (R.some(r => !(r.k >= 0))) return 'Indiquez la réponse attendue pour chaque élément.';
+    return { ...b, c: C, l: R.map(r => { const i = r.i || D[r.t]; return { n: r.t, ...(i ? { i } : {}) }; }), ok: R.map(r => r.k) };
+  }
+  const L = d.L.map(r => ({ ...r, t: net(r.t) })), ok = L.flatMap((r, i) => r.ok ? [i] : []), ic = L.map(r => r.i || D[r.t] || '');
+  if (L.length < 2 || L.some(r => !r.t)) return 'Il faut au moins deux réponses, toutes remplies.';
+  if (double(L.map(r => r.t))) return 'Deux réponses portent le même texte.';
+  if (!ok.length) return 'Cochez la bonne réponse.';
+  if (d.ty !== 'm' && ok.length > 1) return 'Une seule bonne réponse est possible avec ce type.';
+  return { ...b, c: L.map(r => r.t), ok, ...(ic.some(Boolean) ? { ic } : {}), ...(d.ty !== 'm' ? { u: 1 } : {}) };
+}
+// Copies et ouvertures relues avant toute modification : un étudiant a pu répondre, ou un autre appareil ouvrir l'évaluation, depuis le chargement
+async function qRelit() {
+  const [av, sc] = await Promise.all([db.all('eval'), db.list('stats')]).catch(() => []); if (!sc) return;
+  const M = {}; for (const x of av) (M[x.path.split('/')[1]] ??= {})[x.id] = x; for (const p of P.people) p.ev = M[p.code] || {};
+  for (const g of P.groups) { const s = sc.find(y => y.id === g.pub); g.ev = s?.ev || {}; g.evq = s?.evq || {}; }
+}
+const qDoc = ({ id, ...z }) => z;
+async function qEcrit(Z, D = []) {   // Z : questionnaires changés ou nouveaux ; D : retirés. Tout ou rien.
+  try { await db.tx([...Z.map(z => ['quiz/' + z.id, qDoc(z)]), ...D.map(z => ['quiz/' + z.id, null])]); } catch (e) { note = e.code === 'permission-denied' ? "Refusé par la base : publiez d'abord les nouvelles règles Firebase." : "Rien n'est enregistré : vérifiez le réseau, puis recommencez."; return false; }
+  P.quiz = [...P.quiz.filter(y => ![...Z, ...D].some(z => z.id === y.id)), ...Z].sort((a, b) => a.n.localeCompare(b.n, 'fr')); return true;
+}
+Object.assign(A_EVAL, {
+  qser(v) { if (!qLibre()) return; P.es = v; P.qn = P.qi = P.ez = P.cop = ''; note = ''; },
+  qz(v) { if (!qLibre()) return; P.qn = v; P.qi = ''; note = ''; },
+  qi(v) { if (!qLibre()) return; P.qi = v; note = ''; if (v && innerWidth < 900) scrollTo(0, 0); },
+  async qmod() { const x = qX(); await qRelit(); if (qFige() < 2) { P.qi = x.id; qOuvre(x, qOu(x)); } },
+  async qneuf() { await qRelit(); if (qFige() || !qLibre()) return; qOuvre(null, {}); P.qi = '+'; },
+  qann() { P.qd = null; if (P.qi === '+') P.qi = ''; note = ''; },
+  qty(v) { const d = P.qd; if (d.ty === v) return; const a = d.ty;
+    if (v === 'v') { d.av = d.L; d.L = ['Vrai', 'Faux'].map(t => ({ t, ok: false })); } else if (a === 'v') d.L = d.av || [{ t: '', ok: false }, { t: '', ok: false }];
+    if (v === 'u') { let u = 0; for (const r of d.L) r.ok = r.ok && !u++; }
+    if (v === 'l') { if (!d.C.length) d.C = [{ t: '' }, { t: '' }]; if (!d.R.length) d.R = [{ t: '', k: -1 }, { t: '', k: -1 }]; } else if (!d.L.length) d.L = [{ t: '', ok: false }, { t: '', ok: false }, { t: '', ok: false }];
+    d.ty = v; note = ''; },
+  qplus(v) { P.qd[v].push(v === 'R' ? { t: '', k: -1 } : { t: '', ok: false }); setTimeout(() => document.getElementById(`q${v}${P.qd[v].length - 1}`)?.focus()); },
+  qmoins(v) { const d = P.qd, k = v[0], i = +v.slice(1); d[k].splice(i, 1); if (k === 'C') for (const r of d.R) r.k = r.k === i ? -1 : r.k > i ? r.k - 1 : r.k; },
+  async qok() {
+    const d = P.qd; await qRelit(); const F = qFige(); if (F > d.F) { note = F > 1 ? "L'évaluation vient d'être ouverte : elle ne peut plus être modifiée." : 'Des copies viennent d\'arriver : annulez, puis corrigez seulement les textes ou les bonnes réponses.'; return; }
+    const y = qFait(d); if (typeof y === 'string') { note = y; return; }
+    const Z = [];
+    for (const z of evLot()) { const a = d.src[z.id], b = d.dans.includes(z.id), id = a || qId(); if (!a && !b) continue;
+      const qs = a ? b ? z.qs.map(x => x.id === a ? { id, ...y } : x) : z.qs.filter(x => x.id !== a) : [...z.qs, { id, ...y }]; if (b && z.id === qZ().id) P.qi = id; Z.push({ ...z, qs }); }
+    if (!await qEcrit(Z)) return;
+    // Correction déjà visible par des étudiants : elle suit
+    if (F) for (const g of P.groups) { const M = Z.filter(z => g.ev[z.id]?.s === 2); if (M.length) { g.ev = { ...g.ev, ...Object.fromEntries(M.map(z => [z.id, { ...g.ev[z.id], qs: z.qs.map(x => evPublic(x, true)) }])) }; await db.pose('stats/' + g.pub, { ev: g.ev, name: g.name }); } }
+    P.qd = null; if (!qX() || !qZ().qs.some(x => x.id === P.qi)) P.qi = ''; note = F ? 'Question enregistrée, notes et corrections mises à jour.' : 'Question enregistrée.';
+  },
+  async qsup(v) { if (!confirmed('qsup', v)) return; await qRelit(); if (qFige()) return; const z = qZ(); if (await qEcrit([{ ...z, qs: z.qs.filter(x => x.id !== v) }])) { P.qd = null; P.qi = ''; note = `Question retirée de ${z.n}.`; } },
+  async qmv(v) { await qRelit(); const z = qZ(), x = qX(); if (qFige() > 1 || !x) return; const i = z.qs.indexOf(x), j = i + +v; if (j < 0 || j >= z.qs.length) return; await qPlace(i, j); P.qi = x.id; },
+  async qaj() { await qRelit(); if (qFige() || !qLibre()) return; const Z = evLot(), v = Z.length ? evSer(Z[0]) : 'Évaluation'; let k = Z.length + 1; while (Z.some(z => z.n === `${v} ${k}`)) k++;
+    const z = { id: qId(), n: `${v} ${k}`, t: Z[0]?.t || 'Évaluation', v, qs: [] }; if (await qEcrit([...Z.filter(y => !y.v).map(y => ({ ...y, v })), z])) { P.es = v; P.qn = z.id; P.qi = ''; note = `${z.n} : créé. Ajoutez ses questions.`; } },
+  async qrz(v) { if (!confirmed('qrz', v)) return; await qRelit(); if (qFige()) return; const z = qZ(); if (await qEcrit([], [z])) { P.qn = P.qi = ''; P.qd = null; note = `${z.n} : retiré.`; } },
+  // Après des copies : une nouvelle version, libre, sans toucher à l'ancienne
+  async qdup() { if (!qLibre()) return; const Z = evLot(), nu = s => s.replace(/, version \d+$/, ''), v = evSer(Z[0]), S = evSeries(P.quiz); let k = 2; while (S.includes(`${nu(v)}, version ${k}`)) k++;
+    const N = Z.map(z => ({ ...JSON.parse(JSON.stringify(z)), id: qId(), n: `${nu(z.n)}, version ${k}`, v: `${nu(v)}, version ${k}` })); for (const z of N) for (const x of z.qs) x.id = qId();
+    if (await qEcrit(N)) { P.es = N[0].v; P.qn = P.qi = P.ez = P.cop = ''; note = `${N[0].v} : créée. Vous pouvez tout y modifier.`; } },
+  qouv() { P.tab = 'resultats'; P.rv = 'q'; note = ''; scrollTo(0, 0); }, async qvoir() { await qRelit(); P.tab = 'questionnaires'; note = ''; scrollTo(0, 0); }
+});
+async function qPlace(i, j) { await qRelit(); if (qFige() > 1) return; const z = qZ(), qs = [...z.qs]; qs.splice(j, 0, qs.splice(i, 1)[0]); if (await qEcrit([{ ...z, qs }])) note = ''; }
+const qIco = { h: 'M5 7h10M5 11h10', s: 'M4 4l10 10M14 4L4 14', u: 'M9 15V4M4 9l5-5 5 5', d: 'M9 3v11M4 9l5 5 5-5' }, qI = k => `<svg viewBox="0 0 18 18" aria-hidden="true"><path d="${qIco[k]}"/></svg>`;
+const qLire = (x, F) => {
+  const S = qOu(x), N = evLot().filter(z => S[z.id]), T = evLot(), z = qZ(), i = z.qs.indexOf(x), pi = id => id ? evPic(id) : '<i class="pv"></i>';
+  return `<div class="qh"><span class="qt">${QTY[evTy(x)]}</span><span>${evMax(x)} point${evMax(x) > 1 ? 's' : ''}</span>${T.length > 1 ? `<span>${N.length === T.length ? (T.length === 2 ? 'Dans les deux questionnaires' : 'Dans tous les questionnaires') : N.map(z => esc(z.n)).join(', ')}</span>` : ''}</div><h3>${esc(x.q)}</h3>
+  ${x.l ? `<ul class="qas">${x.l.map((l, k) => `<li><span>${pi(l.i)}<b>${esc(l.n)}</b></span><i aria-hidden="true"></i><span>${esc(x.c[x.ok[k]])}</span></li>`).join('')}</ul>` : `<ul class="qrp">${x.c.map((c, k) => { const b = x.ok.includes(k); return `<li class="${b ? 'b' : ''}"><i aria-hidden="true">${b ? COCHE : ''}</i>${x.ic?.[k] ? evPic(x.ic[k]) : ''}<span>${esc(c)}</span>${b ? '<small>Bonne réponse</small>' : ''}</li>`; }).join('')}</ul>`}
+  ${x.x ? `<p class="qx"><b>Explication donnée avec la correction</b>${esc(x.x)}</p>` : ''}
+  ${F > 1 ? '' : `<div class="row qb"><button class="p" data-a="qmod">${F ? 'Corriger' : 'Modifier'}</button><button data-a="qmv" data-v="-1" ${i ? '' : 'disabled'}>${qI('u')}Monter</button><button data-a="qmv" data-v="1" ${i < z.qs.length - 1 ? '' : 'disabled'}>${qI('d')}Descendre</button>${F || z.qs.length < 2 ? '' : sure(['qsup', x.id], T.length > 1 ? 'Retirer de ce questionnaire' : 'Retirer', 'Confirmer le retrait')}</div>`}${msg()}`;
+};
+const qForm = F => {
+  const d = P.qd, T = evLot(), fx = F ? 'disabled' : '', ta = (id, k, t, l) => `<textarea rows="1" id="${id}" data-qe="${k}" aria-label="${l}" placeholder="${l}">${esc(t)}</textarea>`, sup = (k, i, n, min) => F || n <= min ? '' : `<button class="ic" data-a="qmoins" data-v="${k}${i}" aria-label="Retirer">${qI('s')}</button>`;
+  const ch = `<fieldset><legend>${d.ty === 'm' ? 'Réponses : cochez toutes les bonnes' : 'Réponses : choisissez la bonne'}</legend>${d.L.map((r, i) => `<div class="ql1 ${r.ok ? 'b' : ''}"><input type="${d.ty === 'm' ? 'checkbox' : 'radio'}" name="qok" id="qo${i}" data-qe="o${i}" aria-label="Bonne réponse" ${r.ok ? 'checked' : ''}>${d.ty === 'v' ? `<b>${r.t}</b>` : ta('qL' + i, 'L' + i, r.t, `Réponse ${i + 1}`) + sup('L', i, d.L.length, 2)}</div>`).join('')}${d.ty === 'v' || F ? '' : '<button data-a="qplus" data-v="L">Ajouter une réponse</button>'}</fieldset>`;
+  const re = `<div class="qre"><fieldset><legend>À droite : les choix</legend>${d.C.map((r, i) => `<div class="ql1">${ta('qC' + i, 'C' + i, r.t, `Choix ${i + 1}`)}${sup('C', i, d.C.length, 2)}</div>`).join('')}${F ? '' : '<button data-a="qplus" data-v="C">Ajouter un choix</button>'}</fieldset><fieldset><legend>À gauche : les éléments à relier, et leur bonne réponse</legend>${d.R.map((r, i) => `<div class="ql1">${ta('qR' + i, 'R' + i, r.t, `Élément ${i + 1}`)}<select id="qk${i}" data-qe="k${i}" aria-label="Bonne réponse">${opt([['-1', 'Bonne réponse…'], ...d.C.map((c, k) => [String(k), c.t || `Choix ${k + 1}`])], String(r.k))}</select>${sup('R', i, d.R.length, 2)}</div>`).join('')}${F ? '' : '<button data-a="qplus" data-v="R">Ajouter un élément</button>'}</fieldset></div>`;
+  return `<h3>${P.qi === '+' ? 'Nouvelle question' : F ? 'Corriger la question' : 'Modifier la question'}</h3><div class="pop qty" role="group" aria-label="Type de question">${Object.entries(QTY).map(([k, l]) => `<button data-a="qty" data-v="${k}" aria-pressed="${d.ty === k}" ${fx}>${l}</button>`).join('')}</div>
+  <label class="qf">Énoncé${ta('qq', 'q', d.q, 'Énoncé de la question')}</label>${d.ty === 'l' ? re : ch}<label class="qf">Explication donnée avec la correction (facultatif)${ta('qx', 'x', d.x, 'Explication')}</label>
+  <div class="qbas">${T.length > 1 ? `<fieldset><legend>Figure dans</legend>${T.map(z => `<label class="c"><input type="checkbox" id="qd-${esc(z.id)}" data-qe="d${esc(z.id)}" ${d.dans.includes(z.id) ? 'checked' : ''} ${fx}>${esc(z.n)}</label>`).join('')}</fieldset>` : ''}<label>Points<select id="qp" data-qe="p">${opt([1, 2, 3, 4, 5].map(n => [String(n), String(n)]), String(d.p))}</select></label></div>
+  ${msg()}<div class="row qb"><button class="p" data-a="qok">Enregistrer</button><button data-a="qann">Annuler</button></div>`;
+};
+const qVue = () => {
+  const Z = evLot(), S = evSeries(P.quiz), imp = `<label class="imq">Importer un fichier de questionnaires<input type="file" id="evfile" accept=".json,application/json"></label>`;
+  if (!Z.length) return `<section><h2>Questionnaires</h2><p>Aucun questionnaire pour le moment. Créez le premier, ou importez un fichier.</p><p><button class="p" data-a="qaj">Créer un questionnaire</button></p>${imp}${msg()}</section>`;
+  const v = evSer(Z[0]), z = qZ(), F = qFige(), x = P.qi === '+' ? null : qX(), G = qOuv(), n = qCop();
+  const info = F > 1 ? `<div class="qv"><p><b>Ouverte à ${esc(G.map(g => g.name).join(', '))} : consultation seulement.</b> Les étudiants sont en train de répondre. Fermez l'évaluation pour corriger une question.</p><button data-a="qouv">Aller à l'ouverture</button></div>`
+    : F ? `<div class="qv"><p><b>${n} copie${n > 1 ? 's' : ''} déjà reçue${n > 1 ? 's' : ''}.</b> Vous pouvez corriger un texte, une bonne réponse ou les points : les notes sont recalculées. Pour changer le reste, créez une nouvelle version : les copies reçues gardent la leur.</p><button data-a="qdup">Créer une nouvelle version</button></div>` : '';
+  return `<div class="qtop"><div><h2>${esc(v)}</h2><p>${Z.length > 1 ? `${Z.length} questionnaires, répartis entre les membres de chaque Team.` : 'Un seul questionnaire, le même pour tous.'}</p></div>${F > 1 ? '' : `<button data-a="qouv">Ouvrir à un groupe</button>`}</div>
+  ${S.length > 1 ? `<div class="pop" role="group" aria-label="Évaluation">${S.map(y => `<button data-a="qser" data-v="${esc(y)}" aria-pressed="${y === v}">${esc(y)}</button>`).join('')}</div>` : ''}${info}
+  <div class="qed ${P.qi ? 'sel' : ''}"><div class="qg"><div class="pop" role="group" aria-label="Questionnaire">${Z.map(y => `<button data-a="qz" data-v="${esc(y.id)}" aria-pressed="${y === z}">${Z.length > 1 && y.n.startsWith(v + ' ') ? 'Questionnaire ' + esc(y.n.slice(v.length + 1)) : esc(y.n)}<small>${y.qs.length}</small></button>`).join('')}${F || Z.length > 1 ? '' : '<button class="plus" data-a="qaj" aria-label="Ajouter un questionnaire" title="Ajouter un questionnaire">+</button>'}</div>
+  <ol class="qli">${z.qs.map((y, k) => `<li data-k="${k}"><button data-a="qi" data-v="${esc(y.id)}" aria-pressed="${y === x}"><b>${k + 1}</b><span>${esc(y.q)}<small>${QTY[evTy(y)]}${Z.length > 1 && Object.keys(qOu(y)).length > 1 ? `<em>Commune</em>` : ''}</small></span></button>${F > 1 || z.qs.length < 2 ? '' : `<i class="qp" title="Glisser pour changer l'ordre" aria-hidden="true">${qI('h')}</i>`}</li>`).join('')}</ol>
+  ${F ? '' : `<button class="qaj" data-a="qneuf">Ajouter une question</button>`}<p class="mu2">Cet ordre sert à la correction et aux résultats. Pendant l'évaluation, il est mélangé pour chaque étudiant.</p>
+  ${F ? '' : `<p>${sure(['qrz', z.id], `Retirer ${esc(z.n)}`, 'Confirmer le retrait')}</p>`}</div>
+  <div class="qd"><button class="ret" data-a="${P.qd ? 'qann' : 'qi'}" data-v="">‹ Toutes les questions</button>${P.qd ? qForm(F) : x ? qLire(x, F) : `<p>Ce questionnaire n'a pas encore de question.</p>${msg()}`}</div></div>`;
+};
+const qHaut = e => { e.style.height = 'auto'; e.style.height = e.scrollHeight + 2 + 'px'; }, qHauts = () => { document.querySelectorAll('.qd textarea').forEach(qHaut); const q = document.querySelector('.qd'); if (q) q.style.top = Math.min(110, innerHeight - q.offsetHeight - 16) + 'px'; };   // panneau plus haut que l'écran : il défile jusqu'en bas
+addEventListener('resize', qHauts);
+document.addEventListener('input', e => { const k = e.target.dataset?.qe, d = P.qd, v = e.target.value; if (!k || !d) return; const i = +k.slice(1);
+  if (e.target.tagName === 'TEXTAREA') { qHaut(e.target); if (k === 'q' || k === 'x') d[k] = v; else { d[k[0]][i].t = v; if (k[0] === 'C') document.querySelectorAll(`.qre option[value="${i}"]`).forEach(o => { o.textContent = v || `Choix ${i + 1}`; }); } }
+  else if (k === 'p') d.p = +v; else if (k[0] === 'k') d.R[i].k = +v; else if (k[0] === 'd') d.dans = e.target.checked ? [...d.dans, k.slice(1)] : d.dans.filter(y => y !== k.slice(1));
+  else if (k[0] === 'o') { d.L.forEach((r, j) => { r.ok = j === i ? e.target.checked : d.ty === 'm' && r.ok; }); document.querySelectorAll('.ql1').forEach((l, j) => l.classList.toggle('b', !!d.L[j]?.ok)); } });
+{ // Glisser une question par sa poignée
+  let g = null; const LI = () => [...document.querySelectorAll('.qli li')];
+  document.addEventListener('pointerdown', e => { const h = e.target.closest?.('.qp'); if (!h) return; e.preventDefault(); if (!qLibre()) { act(() => {}); return; } const li = h.parentNode; g = { li, i: +li.dataset.k, j: +li.dataset.k, y: e.clientY }; li.classList.add('tire'); });
+  document.addEventListener('pointermove', e => { if (!g) return; g.li.style.transform = `translateY(${e.clientY - g.y}px)`; const L = LI().filter(l => l !== g.li); g.j = L.filter(l => { const r = l.getBoundingClientRect(); return r.top + r.height / 2 < e.clientY; }).length; L.forEach((l, k) => { l.classList.toggle('ici', k === g.j); l.classList.toggle('fin', g.j === L.length && k === L.length - 1); }); });
+  const lache = ok => { if (!g) return; const { i, j } = g; g = null; act(async () => { if (ok && i !== j) { const id = qZ().qs[i].id; await qPlace(i, j); if (P.qi) P.qi = id; } }); };
+  document.addEventListener('pointerup', () => lache(1)); document.addEventListener('pointercancel', () => lache(0));
+}
 // Copies fictives, seulement dans la page d'essai (CP_EVAL_DEMO absent de l'appli) ; les deux premiers participants n'ont pas encore répondu au premier questionnaire
 function seedEval(m) {
   const Z = window.CP_EVAL_DEMO || [], ouv = (z, s) => ({ s, n: z.n, t: z.t, v: z.v, at: 1, qs: z.qs.map(y => evPublic(y, s === 2)) }); if (!Z.length) return;
@@ -843,6 +974,7 @@ ${fi ? `<div class="veil" data-a="fermer"></div><div class="fiche" role="dialog"
 };
 // Rubriques de l'appli Prof : dans l'en-tête de prof.html, dans la page pour la démonstration
 const ICO = {
+  questionnaires: '<path d="M5 3h14v18H5zM8 8.5l1.3 1.3L11.5 7M14 8.5h2.5M8 15l1.3 1.3 2.2-2.8M14 15h2.5"/>',
   records: '<path d="M7 4h10v5a5 5 0 0 1-10 0zM7 5H4v2a3 3 0 0 0 3 3M17 5h3v2a3 3 0 0 1-3 3M12 14v4M8 21h8M9 18h6"/>',
   resultats: '<path d="M4 20V11M10 20V4M16 20v-6M21 20H3"/>',
   membres: '<path d="M4 4h5v5H4zM15 4h5v5h-5zM4 15h5v5H4zM15 15h2v2M20 14v3M15 20h2M20 20v0"/>',
@@ -851,7 +983,7 @@ const ICO = {
   base: '<ellipse cx="12" cy="5.5" rx="8" ry="3"/><path d="M4 5.5v13c0 1.7 3.6 3 8 3s8-1.3 8-3v-13M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/>',
   reglages: '<path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.7"/><circle cx="8" cy="17" r="2.7"/>'
 };
-const ptabs = () => [['tests', 'Tests'], ['resultats', 'Résultats'], ['records', 'Records'], ['membres', 'Membres'], ['teams', 'Teams'], ['base', 'Base de données'], ['reglages', 'Paramètres']].map(([k, l]) => `<button data-a="tab" data-v="${k}" aria-pressed="${P.tab === k}" title="${l}"><svg viewBox="0 0 24 24" aria-hidden="true">${ICO[k]}</svg><span>${l}</span>${k === 'records' && db.teacher && attente().length ? `<i class="nb" aria-label="${attente().length} à valider">${attente().length}</i>` : ''}</button>`).join('');
+const ptabs = () => [['tests', 'Tests'], ['resultats', 'Résultats'], ['questionnaires', 'Questionnaires'], ['records', 'Records'], ['membres', 'Membres'], ['teams', 'Teams'], ['base', 'Base de données'], ['reglages', 'Paramètres']].map(([k, l]) => `<button data-a="tab" data-v="${k}" aria-pressed="${P.tab === k}" title="${l}"><svg viewBox="0 0 24 24" aria-hidden="true">${ICO[k]}</svg><span>${l}</span>${k === 'records' && db.teacher && attente().length ? `<i class="nb" aria-label="${attente().length} à valider">${attente().length}</i>` : ''}</button>`).join('');
 const V = {
   individuel() {
     if (!me) return gate('mon espace', 'c');
@@ -955,15 +1087,17 @@ ${pops.map(([k, l]) => `<section class="fa-k"><h4>${l}</h4>${aSeuils(t, k) ? `${
 // Avant l'impression : la plus grande taille de texte qui tient sur la page (hauteur = 1,41 fois la largeur, marges de l'imprimante comprises)
 const ajuste = e => { e.classList.add('mes'); e.querySelectorAll('.fa').forEach(a => { const b = a.querySelector('.fa-b'), H = a.offsetWidth * 1.41; a.style.minHeight = '0'; let z = 1.3; do { b.style.zoom = z; } while (a.offsetHeight > H - 20 && (z = Math.round((z - .02) * 100) / 100) >= .5); a.style.minHeight = ''; }); e.classList.remove('mes'); };
 // Un interrupteur par groupe affiché : il bascule tout le groupe d'un coup
-const lockView = C => `<section class="lk"><h2>Fin de séance</h2><p>Activez l'interrupteur pour passer tout le groupe en consultation uniquement.</p><div class="sws">${C.G.map(g => `<button class="sw" role="switch" aria-checked="${!!g.lock}" data-a="lock" data-v="${esc(g.id)}"><i aria-hidden="true"></i><span><b>${esc(g.name)}</b><small>${g.lock ? 'Consultation' : 'Saisie ouverte'}</small></span></button>`).join('')}</div></section>`;
+const ligne2 = (t, p, sw, b = '') => `<section class="rb2"><div>${t}<p>${p}</p></div><div class="sws">${sw}</div>${b}</section>`;
+const lockView = C => ligne2('<h2>Fin de séance</h2>', 'Activez pour passer le groupe en consultation uniquement.', C.G.map(g => `<button class="sw" role="switch" aria-checked="${!!g.lock}" data-a="lock" data-v="${esc(g.id)}"><i aria-hidden="true"></i><span><b>${esc(g.name)}</b><small>${g.lock ? 'Consultation' : 'Saisie ouverte'}</small></span></button>`).join(''));
 const PV = {
+  questionnaires: () => qVue(),
   records: () => attenteView() + recView(recTop(recRows(true))),
   resultats() {
-    const C = choix(), g = C.ppl, bar = `<nav class="sub ans" aria-label="Année">${annees().map(y => `<button data-a="ran" data-v="${y}" aria-pressed="${y === C.y}">${y}</button>`).join('')}</nav><div class="bar"><label>Groupe<select id="rgr" ${C.L.length ? '' : 'disabled'}>${opt(C.L.length ? [...(C.L.length > 1 ? [['', 'Tous les groupes']] : []), ...C.L.map(x => [x.id, x.name])] : [['', 'Aucun']], C.g?.id || '')}</select></label>${P.rv ? '' : `<label>Genre<select id="rsx">${opt([['', 'Tous'], ['F', 'Femmes'], ['H', 'Hommes']], P.sx || '')}</select></label>`}<button data-a="refresh">Actualiser</button></div><div class="pop" role="group" aria-label="Résultats affichés">${[['', 'Tests'], ['q', 'Évaluation']].map(([k, l]) => `<button data-a="rvue" data-v="${k}" aria-pressed="${(P.rv || '') === k}">${l}</button>`).join('')}</div>`;
+    const C = choix(), g = C.ppl, bar = `<div class="rb1"><div class="sg2" role="group" aria-label="Résultats affichés">${[['', 'Tests'], ['q', 'Évaluation']].map(([k, l]) => `<button data-a="rvue" data-v="${k}" aria-pressed="${(P.rv || '') === k}">${l}</button>`).join('')}</div><nav class="sg2" aria-label="Année">${annees().map(y => `<button data-a="ran" data-v="${y}" aria-pressed="${y === C.y}">${y}</button>`).join('')}</nav><select id="rgr" aria-label="Groupe" ${C.L.length ? '' : 'disabled'}>${opt(C.L.length ? [...(C.L.length > 1 ? [['', 'Tous les groupes']] : []), ...C.L.map(x => [x.id, x.name])] : [['', 'Aucun groupe']], C.g?.id || '')}</select>${P.rv ? '' : `<select id="rsx" aria-label="Genre">${opt([['', 'Tous les genres'], ['F', 'Femmes'], ['H', 'Hommes']], P.sx || '')}</select>`}<button data-a="refresh">Actualiser</button></div>`;
     if (!C.L.length) return `${bar}<section><h2>Résultats</h2><p>Aucun groupe en ${C.y}. Créez-le ou importez-le dans Membres.</p>${msg()}</section>`;
     if (P.rv) return bar + evProf(C);
     const all = g.flatMap(p => tests.map(t => last(p, t.id)).filter(Boolean)), tot = g.length * tests.length;
-    return `<div class="rfin"><div>${bar}</div>${lockView(C)}</div><section><h2>${C.g ? 'Résultats du groupe' : `Résultats de la promotion ${C.y}`}</h2>${C.g ? '' : `<p>${esc(C.L.map(x => x.name).join(', '))}</p>`}<div class="kp"><div><div class="big">${g.length}</div>participants</div><div><div class="big">${tot ? Math.round(all.length / tot * 100) : 0} %</div>des tests passés</div><div><div class="big">${all.filter(r => !r.ok).length}</div>hors protocole</div></div>
+    return `${bar}${lockView(C)}<section><h2>${C.g ? 'Résultats du groupe' : `Résultats de la promotion ${C.y}`}</h2>${C.g ? '' : `<p>${esc(C.L.map(x => x.name).join(', '))}</p>`}<div class="kp"><div><div class="big">${g.length}</div>participants</div><div><div class="big">${tot ? Math.round(all.length / tot * 100) : 0} %</div>des tests passés</div><div><div class="big">${all.filter(r => !r.ok).length}</div>hors protocole</div></div>
 ${popChoix()}<p class="hx">Couleur : niveau de chaque participant, selon le barème de son genre. Triangle : médiane. À droite, les meilleurs résultats. Seuls comptent les participants ayant donné leur accord, sans les résultats hors protocole.</p>${tests.map(t => strip(t, retenus(g, t.id), g.length <= 20)).join('')}</section><section><h2>Avancement</h2>${C.g ? matrix(g) : matrixG(C.L, g)}</section>${msg()}`;
   },
   membres() {
@@ -1258,7 +1392,7 @@ const A = {
   cur(v) { manual = false; clear(); cur = v; fi = true; if (view() === 'team') { lire = test(v).cons && !verrou() ? { eq: 1 } : null; scrollTo(0, 0); } }, fermer() { manual = false; clear(); fi = false; },
   affi(v) { ls.set('cp-affiche', v); },
   ttab(v) { clear(); fi = false; ttab = v; scrollTo(0, 0); },
-  itab(v) { note = ''; fi = false; itab = v; scrollTo(0, 0); }, tab(v) { clear(); P.tab = v; P.pap = false; P.qr = null; P.te = {}; P.refus = null; }, ed(v) { note = ''; P.ed = v; neufAnim(test(v)); }, noqr() { P.qr = null; },
+  itab(v) { note = ''; fi = false; itab = v; scrollTo(0, 0); }, async tab(v) { clear(); if (v === 'questionnaires') await qRelit(); P.tab = v; P.pap = false; P.qr = null; P.te = {}; P.refus = null; }, ed(v) { note = ''; P.ed = v; neufAnim(test(v)); }, noqr() { P.qr = null; },
   go() {
     note = ''; if (t0) { stop(); return; } t0 = performance.now(); const loss = test(cur).mode === 'loss';
     tick = setInterval(() => { if (loss && secs() >= LIMIT) { stop(); el = LIMIT * 1000; draft[0] = String(draft.loss || 0); note = 'Une minute écoulée : le test est terminé.'; draw(); return; } const c = $('#clk'); if (c) c.textContent = clock(); }, 100);
@@ -1388,6 +1522,7 @@ document.addEventListener('change', e => {
   if (e.target.id === 'sonfile') { const f = e.target.files[0]; if (f) act(async () => { if (f.size !== MP3.size) { note = "Ce fichier n'est pas la bande-son sur laquelle la jauge est calée."; return; } mp3 = f; note = 'Bande-son prête.'; await idb(o => o.put(f, 'nav')).catch(() => { note = 'Bande-son prête pour cette fois : cet appareil ne peut pas la garder.'; }); }); return; }
   const x = e.target, d = x.dataset, later = f => setTimeout(() => act(f));
   if (d.ev) { const id = evIci().id; qz.r[id] = [...document.querySelectorAll('[data-ev]:checked')].map(y => +y.dataset.ev); evGarde(); document.querySelectorAll('.qj i')[qz.i].classList.toggle('on', !!qz.r[id].length); }
+  else if (x.id === 'rser') later(() => A.evser(x.value));
   else if (x.id === 'evfile') { if (x.files[0]) later(() => evImport(x.files[0])); }
   else if (d.rf) later(() => { rf[d.rf] = x.value; });
   else if (d.aff) later(async () => { await idEcrit(me, { aff: x.checked }); note = 'Choix enregistré : il s\'appliquera à la prochaine mise à jour des records.'; });
@@ -1428,7 +1563,7 @@ function draw() {
   if (ess && (view() === 'prof' || !jumper())) ess = null;
   if (qz && (view() === 'prof' || (!evZ(qz.id) || qz.corr ? enTeam() || !me?.ev?.[qz.id] || evZ(qz.id)?.s !== 2 : qz.who ? !(enTeam() ? mates : [me]).some(p => p?.code === qz.who) : !enTeam()))) qz = null;
   if (view() === 'individuel' && ((run && !verrou()) || ess)) fi = false;   // au retour du test : les tuiles, avec le message
-  document.body.classList.toggle('fige', fi && view() === 'individuel' && itab === 'tests'); document.body.classList.toggle('running', !!((run && !verrou()) || son || ess || lire || qz)); $('#app').innerHTML = (son ? sonView() : run && !verrou() ? liveView() : ess ? essView() : lire ? lireView() : qz ? evView() : accueil() + V[view()]()) + (aide && view() !== 'prof' ? help(run && !verrou() ? test('nav') : test(cur)) : '') + (alerte ? alerteView() : ''); presIns(); profAlerte();
+  document.body.classList.toggle('fige', fi && view() === 'individuel' && itab === 'tests'); document.body.classList.toggle('running', !!((run && !verrou()) || son || ess || lire || qz)); $('#app').innerHTML = (son ? sonView() : run && !verrou() ? liveView() : ess ? essView() : lire ? lireView() : qz ? evView() : accueil() + V[view()]()) + (aide && view() !== 'prof' ? help(run && !verrou() ? test('nav') : test(cur)) : '') + (alerte ? alerteView() : ''); presIns(); profAlerte(); qHauts();
   document.querySelectorAll('header nav a').forEach(a => a.hash.slice(1) === view() ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'));
   if (f) { const e = document.getElementById(f); e?.focus({ preventScroll: true }); if (car != null) e?.setSelectionRange?.(car, car); }
   if (aVider || aRelire) setTimeout(applique);

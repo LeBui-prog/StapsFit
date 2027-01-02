@@ -60,6 +60,6 @@ Dans Safari et sur iPhone, `individuel.html` et `team.html` ne déclarent pas de
 
 ## Évaluation
 
-Publier d'abord `firestore.rules`. Prof > Résultats > Évaluation : importer `questionnaires-condition-physique.json`, puis activer l'interrupteur d'un groupe. Les questionnaires s'ouvrent ensemble et sont répartis entre les membres de chaque Team ; constituer les Teams avant d'ouvrir. L'ordre des questions et des réponses change d'un étudiant à l'autre. Désactiver l'interrupteur ferme l'évaluation et affiche à chacun sa note et la correction.
+Publier d'abord `firestore.rules`. Prof > Questionnaires : importer `questionnaires-condition-physique.json` (possible seulement quand la liste est vide), consulter, modifier et organiser les questions. Prof > Résultats > Évaluation : activer l'interrupteur d'un groupe. Les questionnaires s'ouvrent ensemble et sont répartis entre les membres de chaque Team ; constituer les Teams avant d'ouvrir. L'ordre des questions et des réponses change d'un étudiant à l'autre. Désactiver l'interrupteur ferme l'évaluation et affiche à chacun sa note et la correction.
 
 **Ne jamais déposer le fichier des questionnaires sur GitHub : il contient les bonnes réponses.**
