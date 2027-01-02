@@ -101,7 +101,7 @@ const seances = {};
 function suivreSeance(k, pub) {
   seances[k]?.(); seances[k] = pub && db.watchDoc('stats/' + pub, x => {
     const o = k === 'team' ? tstats : stats, change = !!o?.lock !== !!x.lock, chq = evSig(o) !== evSig(x); if (k === 'team') tstats = x; else stats = x;
-    if (chq && view() === k) { if (qz && !qz.corr && x.ev?.[qz.id]?.s !== 1) { qz = null; note = `L'évaluation est fermée.`; } if (!change && !run && !ess) draw(); }
+    if (chq && view() === k) { if (qz && (qz.corr ? !x.ev?.[qz.id] : x.ev?.[qz.id]?.s !== 1)) { note = qz.corr ? 'Cette évaluation a été effacée.' : `L'évaluation est fermée.`; qz = null; } if (!change && !run && !ess) draw(); }
     if (!change || view() !== k) return;
     if (x.lock) { ess = null; lire = null; alerte = null; fi = false; manual = false; clear(); awake(false); } else { note = 'La saisie est rouverte.'; if (run && !(run.t0 && Date.now() - run.t0 < 36e5)) run = null; }
     draw();
@@ -660,7 +660,7 @@ const A_EVAL = {};
 // Une copie par participant et par questionnaire, un seul envoi : profiles/{code}/eval/{id} = { r: { question: [choix] }, at, by }.
 let qz = null;   // copie en cours : { id, who, i, r } ; id = questionnaire ; i = nombre de questions : relecture ; corr : correction affichée
 const enTeam = () => view() === 'team', evStat = () => (enTeam() ? tstats : stats) || {}, evListe = o => Object.entries(o?.ev || {}).map(([id, z]) => ({ ...z, id })).sort((a, b) => a.n.localeCompare(b.n, 'fr')), evs = () => evListe(evStat()), evZ = id => evs().find(z => z.id === id);
-const evSig = x => Object.entries(x?.ev || {}).map(([k, z]) => k + z.s).sort().join();
+const evSig = x => Object.entries(x?.ev || {}).map(([k, z]) => k + z.s + z.n).sort().join();
 // Série : plusieurs questionnaires ouverts ensemble (champ v commun), un seul par participant. evq = { numéro du participant: questionnaire }, réparti à l'ouverture par l'appli Prof.
 const evNm = n => n.replace(/, version \d+$/, ''), evSer = z => z.v || z.n, evSeries = Z => [...new Set(Z.map(evSer))];
 // Celui d'un participant : sa copie d'abord, sinon celui qui lui est attribué ; inscrit après l'ouverture : selon son numéro
@@ -738,7 +738,7 @@ Object.assign(A_EVAL, {
   },
   // Ouvre ou ferme ensemble tous les questionnaires de la série
   async evouv(v) {
-    const Z = evLot(), g = P.groups.find(x => x.id === v), ferme = Z.some(z => g.ev[z.id]?.s === 1), at = Date.now(), vide = Z.find(z => !z.qs.length); if (vide && !ferme) { note = `${vide.n} n'a aucune question : complétez-le ou retirez-le avant d'ouvrir.`; return; } const au = !ferme && P.quiz.find(z => evSer(z) !== evSer(Z[0]) && evNm(evSer(z)) === evNm(evSer(Z[0])) && g.ev[z.id]?.s === 1); if (au) { note = `${evSer(au)} est encore ouverte à ${g.name} : fermez-la avant d'ouvrir ${evSer(Z[0])}.`; return; } if (P.qd) { note = "Une question est en cours de modification dans l'onglet Questionnaires : enregistrez-la ou annulez d'abord."; return; }
+    const Z = evLot(), g = P.groups.find(x => x.id === v), ferme = Z.some(z => g.ev[z.id]?.s === 1), at = Date.now(), vide = Z.find(z => !z.qs.length); if (vide && !ferme) { note = `${vide.n} n'a aucune question : complétez-le ou retirez-le avant d'ouvrir.`; return; } const au = !ferme && P.quiz.find(z => evSer(z) !== evSer(Z[0]) && evFam(z) === evFam(Z[0]) && g.ev[z.id]?.s === 1); if (au) { note = `${evSer(au)} est encore ouverte à ${g.name} : fermez-la avant d'ouvrir ${evSer(Z[0])}.`; return; } if (P.qd) { note = "Une question est en cours de modification dans l'onglet Questionnaires : enregistrez-la ou annulez d'abord."; return; }
     const ev = { ...g.ev, ...Object.fromEntries(Z.map(z => [z.id, { s: ferme ? 2 : 1, n: z.n, t: z.t || '', ...(z.v ? { v: z.v } : {}), at, qs: z.qs.map(y => evPublic(y, ferme)) }])) }, evq = ferme ? g.evq : { ...g.evq, ...evRepart(g, Z.map(z => z.id)) };
     await db.pose('stats/' + g.pub, { ev, evq, name: g.name }); g.ev = ev; g.evq = evq; note = '';
   },
@@ -755,7 +755,9 @@ Object.assign(A_EVAL, {
   }
 });
 const evGens = C => P.people.filter(p => C.G.some(g => g.id === p.group)).sort((a, b) => C.G.findIndex(g => g.id === a.group) - C.G.findIndex(g => g.id === b.group) || a.num - b.num);
-const evDeb = S => { const nv = v => +(v.match(/, version (\d+)$/)?.[1] || 1); return S.find(v => P.groups.some(g => P.quiz.some(z => evSer(z) === v && g.ev?.[z.id]?.s === 1))) || S.filter(v => evNm(v) === evNm(S[0])).sort((a, b) => nv(b) - nv(a))[0]; };
+// f : famille commune aux versions, rg : rang, gardés quand le nom change
+const evFam = z => z.f || evNm(evSer(z)), evRg = z => z.rg || +(evSer(z).match(/, version (\d+)$/)?.[1] || 1);
+const evDeb = S => { const rg = v => Math.max(...P.quiz.filter(z => evSer(z) === v).map(evRg)); return S.find(v => P.groups.some(g => P.quiz.some(z => evSer(z) === v && g.ev?.[z.id]?.s === 1))) || [...S].sort((a, b) => rg(b) - rg(a))[0]; };
 const evLot = () => { const S = evSeries(P.quiz); if (S.length && !S.includes(P.es)) P.es = evDeb(S); const v = P.es; return P.quiz.filter(z => evSer(z) === v); };
 const evCopie = p => evLot().find(z => p.ev[z.id]), evTeam = p => P.teams.find(t => t.members.includes(p.code))?.name || '';
 const evPris = Z => Z.some(z => P.people.some(p => p.ev[z.id]) || P.groups.some(g => g.ev[z.id]?.s === 1));
@@ -873,7 +875,7 @@ Object.assign(A_EVAL, {
   async qrz(v) { if (!confirmed('qrz', v)) return; await qRelit(); if (qFige()) return; const z = qZ(); if (await qEcrit([], [z])) { P.qn = P.qi = ''; P.qd = null; note = `${z.n} : retiré.`; } },
   // Après des copies : une nouvelle version, libre, sans toucher à l'ancienne
   async qdup() { if (!qLibre()) return; const Z = evLot(), nu = s => s.replace(/, version \d+$/, ''), v = evSer(Z[0]), S = evSeries(P.quiz); let k = 2; while (S.includes(`${nu(v)}, version ${k}`)) k++;
-    const N = Z.map(z => ({ ...JSON.parse(JSON.stringify(z)), id: qId(), n: `${nu(z.n)}, version ${k}`, v: `${nu(v)}, version ${k}` })); for (const z of N) for (const x of z.qs) x.id = qId();
+    const N = Z.map(z => ({ ...JSON.parse(JSON.stringify(z)), id: qId(), n: `${nu(z.n)}, version ${k}`, v: `${nu(v)}, version ${k}`, f: evFam(z), rg: Math.max(k, ...P.quiz.map(evRg).map(n => n + 1)) })); for (const z of N) for (const x of z.qs) x.id = qId();
     if (await qEcrit(N)) { P.es = N[0].v; P.qn = P.qi = P.ez = P.cop = ''; note = `${N[0].v} : créée. Vous pouvez tout y modifier.`; } },
   qouv() { P.tab = 'resultats'; P.rv = 'q'; note = ''; scrollTo(0, 0); }, async qvoir() { await qRelit(); P.tab = 'questionnaires'; note = ''; scrollTo(0, 0); }
 });
@@ -912,7 +914,7 @@ const qVueEns = F => {
   ${com.length ? `<div class="qcom">${com.map(x => cell(x, null, x)).join('')}</div>` : '<p>Aucune question commune.</p>'}</div>${aj('*', 'Ajouter une question commune')}
   <div class="qh2"><h3>Questions spécifiques</h3></div><div class="qspe"><div class="qcv g" data-zo="a"></div><div class="qcv d" data-zo="b"></div><div class="qduo tete">${[A, B].map((z, i) => `<h4><span class="qno">${qNum(z)}</span>Questionnaire ${qNum(z)}<small>${R.filter(r => r[i]).length} spécifiques</small></h4>`).join('')}</div>
   ${R.map(([x, y]) => `<div class="qduo">${cell(x, A, x || y, x && face(x, y))}${cell(y, B, x || y)}</div>`).join('')}
-  </div><div class="qduo">${[A, B].map(z => `<div>${aj(z.id, `Ajouter au questionnaire ${qNum(z)}`)}</div>`).join('')}</div><div class="qav">${msg()}${qDefait()}</div></div>`;
+  </div><div class="qduo">${[A, B].map(z => `<div>${aj(z.id, `Ajouter au questionnaire ${qNum(z)}`)}</div>`).join('')}</div><div class="qav">${msg()}${qDefait()}<button class="qfe" data-a="qferme" aria-label="Fermer le message">${qI('s')}</button></div></div>`;
 };
 Object.assign(A_EVAL, {
   qpl(v) { const O = P.qo ||= {}; note = ''; if (v !== '*') { O[v] = !O[v]; return; } const { com, R } = qRange(), I = [...com, ...R.map(r => r[0] || r[1])].map(x => x.id), t = I.every(i => O[i]); P.qo = t ? {} : Object.fromEntries(I.map(i => [i, 1])); },
@@ -937,17 +939,18 @@ async function qDepl(id, vers) {
   else { const n = Z[vers === 'b' ? 1 : 0].qs.find(q => qSig(q) === qSig(x)).id; if (P.qo?.[id]) P.qo = { ...P.qo, [n]: 1 }; P.qnv = n; setTimeout(() => { P.qnv = ''; }); note = `Question déplacée dans ${qZo(vers)}.`; }
   P.qan = { t: note, av: Z0, ap: qEtat() };
 }
-const qDefait = () => qAnn() ? '<button data-a="qdefait">Annuler</button>' : '';
+let qMt = 0; const qMin = () => { clearTimeout(qMt); const n = note; if (n) qMt = setTimeout(() => { const L = document.querySelectorAll('.qav .msg,.qd .msg'); if (note !== n || !L.length) return; note = ''; L.forEach(e => { e.textContent = ''; }); document.querySelector('[data-a=qdefait]')?.remove(); }, n.length > 70 ? 15000 : 8000); };   // sans redessiner la page : une question peut être en train d'être déplacée
+const qDefait = () => { qMin(); return qDefB(); }, qDefB = () => qAnn() ? '<button data-a="qdefait">Annuler</button>' : '';
 // Bouton « Supprimer la question » : confirmation ; s'il est bloqué, la raison et la marche à suivre s'affichent au même endroit
 const qSup = (x, F) => F ? `<button class="x" data-a="qpq" data-v="${esc(x.id)}" aria-expanded="${P.qpq === x.id}">Supprimer la question</button>` : sure(['qdel', x.id], 'Supprimer la question', Object.keys(qOu(x)).length > 1 ? 'Confirmer : supprimer des deux questionnaires' : 'Confirmer la suppression');
 const qPq = (x, F) => { if (!F || P.qpq !== x.id) return ''; const L = P.people.filter(p => evLot().some(z => p.ev[z.id])), n = L.length;
   return `<div class="qpq" role="status">${F > 1 ? `<p><b>Suppression impossible pour le moment.</b> L'évaluation est ouverte à ${esc(qOuv().map(g => g.name).join(', '))}. Fermez-la d'abord dans Résultats.</p><button data-a="qouv">Aller à l'ouverture</button>`
     : `<p><b>Suppression impossible dans cette version.</b> ${n > 1 ? `${n} copies sont déjà reçues` : 'Une copie est déjà reçue'} (${esc(L.slice(0, 3).map(nomOuNum).join(', '))}${n > 3 ? '…' : ''}), et ${n > 1 ? 'leurs notes dépendent' : 'sa note dépend'} de cette question. Créez une nouvelle version pour y supprimer la question. Si c'était un essai, effacez plutôt ${n > 1 ? 'les copies' : 'la copie'} dans Résultats.</p><div class="row"><button data-a="qdup">Créer une nouvelle version</button><button data-a="qouv">Voir ${n > 1 ? 'les copies' : 'la copie'}</button></div>`}</div>`; };
 Object.assign(A_EVAL, {
-  qpq(v) { note = ''; P.qpq = P.qpq === v ? '' : v; },
+  qferme() { note = ''; }, qpq(v) { note = ''; P.qpq = P.qpq === v ? '' : v; },
   async qdel(v) { if (!confirmed('qdel', v)) return; const r = P.qret; await qDepl(v, 'x'); if (P.qpq === v || !qAnn()) return; if (r) qRetour(); else P.qi = ''; },
   qdans(v) { P.qd.dans = evLot().map(z => z.id).filter(i => v === '*' || i === v); note = ''; },
-  async qdefait() { const a = P.qan; if (!a || !qAnn()) return; await qRelit(); if (qFige()) { note = "L'évaluation vient d'être ouverte, ou des copies viennent d'arriver : ce changement ne peut plus être annulé."; return; } if (await qEcrit(a.av)) { P.qan = null; note = 'Annulé : la question est revenue à sa place.'; } }
+  async qdefait() { const a = P.qan; if (!a || !qAnn()) return; await qRelit(); if (qFige()) { note = "L'évaluation vient d'être ouverte, ou des copies viennent d'arriver : ce changement ne peut plus être annulé."; return; } if (await qEcrit(a.av)) { P.qan = null; note = ''; } }
 });
 { // Glisser par la poignée, à la souris ou au doigt : vers une zone de la page, ou vers les trois cases du bas de l'écran
   let g = null;
@@ -972,14 +975,53 @@ const qForm = F => {
   <div class="qbas">${T.length === 2 ? `<fieldset class="qou"><legend>Cette question est</legend><div class="pop" role="group" aria-label="Place de la question">${[['*', 'Commune aux deux'], ...T.map(z => [z.id, qNom(z)])].map(([k, l]) => `<button data-a="qdans" data-v="${esc(k)}" aria-pressed="${k === '*' ? d.dans.length === 2 : d.dans.length === 1 && d.dans[0] === k}" ${fx}>${l}</button>`).join('')}${qx0 ? qSup(qx0, F) : ''}</div></fieldset>` : T.length > 2 ? `<fieldset><legend>Figure dans</legend>${T.map(z => `<label class="c"><input type="checkbox" id="qd-${esc(z.id)}" data-qe="d${esc(z.id)}" ${d.dans.includes(z.id) ? 'checked' : ''} ${fx}>${esc(z.n)}</label>`).join('')}</fieldset>` : ''}<label>Points<select id="qp" data-qe="p">${opt([1, 2, 3, 4, 5].map(n => [String(n), String(n)]), String(d.p))}</select></label>${T.length !== 2 && qx0 ? qSup(qx0, F) : ''}</div>${qx0 ? qPq(qx0, F) : ''}
   ${msg()}<div class="row qb"><button class="p" data-a="qok">Enregistrer</button><button data-a="qann">Annuler</button></div>`;
 };
+// Une version = les questionnaires donnés ensemble. La renommer change son nom partout ; l'effacer efface aussi ses copies, après avertissement.
+const qVers = F => {
+  const o = P.qvr, Z = evLot(), v = evSer(Z[0]); if (!o || o.v !== v) return '';
+  if (o.k === 'n') return `<div class="qvr"><label>Nouveau nom<input id="qnom" data-qnom="1" maxlength="60" autocomplete="off" value="${esc(o.n)}"></label><p class="msg" role="status">${esc(o.e || '')}</p><div class="row"><button class="p" data-a="qnok">Enregistrer</button><button data-a="qvx">Annuler</button></div></div>`;
+  if (F > 1) return `<div class="qvr x"><p><b>Cette version ne peut pas être effacée pour le moment.</b> L'évaluation est ouverte à ${esc(qOuv().map(g => g.name).join(', '))}. Fermez-la d'abord dans Résultats.</p><div class="row"><button data-a="qouv">Aller à l'ouverture</button><button data-a="qvx">Annuler</button></div></div>`;
+  const s = o.c.length > 1 ? 's' : '', q = Z.length > 1 ? `Ses ${Z.length} questionnaires et leurs questions seront effacés` : 'Son questionnaire et ses questions seront effacés';
+  return `<div class="qvr x" role="alertdialog" aria-label="Effacer la version"><p><b>Effacer « ${esc(v)} » ?</b> ${q}, sans retour possible.${evSeries(P.quiz).length < 2 ? " <b>C'est votre seule version :</b> il ne restera aucune question." : ''}</p>
+  ${o.c.length ? `<p><b>${o.c.length} copie${s} déjà reçue${s} ${s ? 'seront effacées' : 'sera effacée'} aussi, avec ${s ? 'leurs notes' : 'sa note'}</b>${qNoms(o.c)}.${s ? " Pour garder les notes, téléchargez-les d'abord dans Résultats." : ''}</p>` : '<p>Aucune copie reçue.</p>'}${o.e ? `<p class="msg" role="status">${esc(o.e)}</p>` : ''}
+  <div class="row"><button class="sup" data-a="qvdel">Effacer définitivement</button><button data-a="qvx">Annuler</button></div></div>`;
+};
+const qNoms = C => { const L = C.map(c => P.people.find(p => p.code === c.split('/')[1])).filter(Boolean).map(nomOuNum); return L.length ? ` (${esc(L.slice(0, 3).join(', '))}${C.length > 3 ? '…' : ''})` : ''; };
+const qCops = async Z => (await db.all('eval')).filter(x => Z.some(z => z.id === x.id)).map(x => x.path).sort();
+const qNomDe = (z, V, i, Z) => { if (Z.length < 2) return V; const a = evNm(z.n), b = evNm(evSer(z)) + ' ', k = V.match(/, version \d+$/)?.[0] || ''; return `${evNm(V)} ${a.startsWith(b) ? a.slice(b.length) : i + 1}${k}`; };
+Object.assign(A_EVAL, {
+  qvn() { if (!qLibre()) return; const v = evSer(evLot()[0]); note = ''; P.qvr = { k: 'n', v, n: v }; setTimeout(() => { const e = document.getElementById('qnom'); e?.focus(); e?.select(); }); },
+  async qvs() { if (!qLibre()) return; note = ''; const Z = evLot(); await qRelit(); P.qvr = { k: 'x', v: evSer(Z[0]), c: await qCops(Z) }; },
+  qvx() { P.qvr = null; note = ''; },
+  async qnok() {
+    const o = P.qvr, Z = evLot(), v = evSer(Z[0]), V = o.n.replace(/\s+/g, ' ').trim(); o.e = '';
+    if (!V) { o.e = 'Écrivez un nom.'; return; } if (V === v) { P.qvr = null; return; }
+    if (evSeries(P.quiz).some(s => s !== v && s.toLowerCase() === V.toLowerCase())) { o.e = 'Une autre version porte déjà ce nom.'; return; }
+    await qRelit();
+    const N = Z.map((z, i) => ({ ...z, n: qNomDe(z, V, i, Z), ...(z.v || Z.length > 1 ? { v: V } : {}), f: evFam(z), rg: evRg(z) }));
+    if (!await qEcrit(N)) { o.e = note; note = ''; return; }
+    for (const g of P.groups) if (N.some(z => g.ev[z.id])) { g.ev = { ...g.ev, ...Object.fromEntries(N.filter(z => g.ev[z.id]).map(z => [z.id, { ...g.ev[z.id], n: z.n, ...(z.v ? { v: z.v } : {}) }])) }; await db.pose('stats/' + g.pub, { ev: g.ev, name: g.name }); }
+    P.es = V; P.qvr = null; note = `Nom enregistré : ${V}.`;
+  },
+  async qvdel() {
+    const o = P.qvr, Z = evLot(), v = evSer(Z[0]), I = Z.map(z => z.id); await qRelit(); const C = await qCops(Z); if (qFige() > 1) return;
+    if (C.length > o.c.length) { P.qvr = { ...o, c: C, e: "Des copies viennent d'arriver : relisez avant de confirmer." }; return; }
+    // Copies et questionnaires ensemble : tout ou rien (par paquets au-delà de 400, les questionnaires en dernier)
+    try { const ops = [...C, ...I.map(i => 'quiz/' + i)].map(p => [p, null]); while (ops.length) await db.tx(ops.splice(0, 400)); } catch (e) { P.qvr = { ...o, c: C, e: "L'effacement n'a pas pu être terminé : vérifiez le réseau, puis recommencez." }; return; }
+    for (const g of P.groups) { if (I.some(i => g.ev[i])) { g.ev = { ...g.ev }; for (const i of I) delete g.ev[i]; g.evq = Object.fromEntries(Object.entries(g.evq).filter(([, i]) => !I.includes(i))); await db.pose('stats/' + g.pub, { ev: g.ev, evq: g.evq, name: g.name }); } }
+    for (const p of P.people) for (const i of I) delete p.ev[i];
+    P.quiz = P.quiz.filter(z => !I.includes(z.id)); P.es = P.qn = P.qi = P.ez = P.cop = P.qpq = ''; P.qo = {}; P.qan = P.qvr = null; note = `« ${v} » est effacée${C.length ? `, avec ${C.length > 1 ? `ses ${C.length} copies` : 'sa copie'}` : ''}.`; scrollTo(0, 0);
+  }
+});
+document.addEventListener('input', e => { if (e.target.dataset?.qnom && P.qvr) P.qvr.n = e.target.value; });
+document.addEventListener('keydown', e => { if (e.target.dataset?.qnom && e.key === 'Enter') { e.preventDefault(); act(A_EVAL.qnok); } });
 const qVue = () => {
   const Z = evLot(), S = evSeries(P.quiz), imp = `<label class="imq">Importer un fichier de questionnaires<input type="file" id="evfile" accept=".json,application/json"></label>`;
   if (!Z.length) return `<section><h2>Questionnaires</h2><p>Aucun questionnaire pour le moment. Créez le premier, ou importez un fichier.</p><p><button class="p" data-a="qaj">Créer un questionnaire</button></p>${imp}${msg()}</section>`;
   const v = evSer(Z[0]), z = qZ(), F = qFige(), x = P.qi === '+' ? null : qX(), G = qOuv(), n = qCop();
   const info = F > 1 ? `<div class="qv"><p><b>Ouverte à ${esc(G.map(g => g.name).join(', '))} : consultation seulement.</b> Les étudiants sont en train de répondre. Fermez l'évaluation pour corriger une question.</p><button data-a="qouv">Aller à l'ouverture</button></div>`
     : F ? `<div class="qv"><p><b>${n} copie${n > 1 ? 's' : ''} déjà reçue${n > 1 ? 's' : ''}.</b> Vous pouvez corriger un texte, une bonne réponse ou les points : les notes sont recalculées. Pour changer le reste, créez une nouvelle version : les copies reçues gardent la leur.</p><button data-a="qdup">Créer une nouvelle version</button></div>` : '';
-  return `<div class="qtop"><div><h2>${esc(v)}</h2><p>${Z.length > 1 ? `${Z.length} questionnaires, répartis entre les membres de chaque Team.` : 'Un seul questionnaire, le même pour tous.'}</p></div>${F > 1 ? '' : `<button data-a="qouv">Ouvrir à un groupe</button>`}</div>
-  ${S.length > 1 ? `<div class="pop" role="group" aria-label="Évaluation">${S.map(y => `<button data-a="qser" data-v="${esc(y)}" aria-pressed="${y === v}">${esc(y)}</button>`).join('')}</div>` : ''}${info}
+  return `<div class="qtop"><div><h2>${esc(v)}</h2><p>${Z.length > 1 ? `${Z.length} questionnaires, répartis entre les membres de chaque Team.` : 'Un seul questionnaire, le même pour tous.'}</p></div><div class="row"><button data-a="qvn">Renommer</button><button class="x" data-a="qvs">${S.length > 1 ? 'Effacer cette version' : 'Effacer'}</button>${F > 1 ? '' : `<button data-a="qouv">Ouvrir à un groupe</button>`}</div></div>
+  ${S.length > 1 ? `<div class="pop" role="group" aria-label="Évaluation">${S.map(y => `<button data-a="qser" data-v="${esc(y)}" aria-pressed="${y === v}">${esc(y)}</button>`).join('')}</div>` : ''}${qVers(F) || info}
   ${qEns() ? '' : `<div class="qed ${P.qi ? 'sel' : ''}"><div class="qg">`}<div class="pop qfil" role="group" aria-label="Questionnaire">${Z.length === 2 ? `<button data-a="qz" data-v="" aria-pressed="${qEns()}">Les deux</button>` : ''}${Z.map(y => `<button data-a="qz" data-v="${esc(y.id)}" aria-pressed="${!qEns() && y === z}">${Z.length > 1 ? qNom(y) : esc(evNm(y.n))}<small>${y.qs.length}</small></button>`).join('')}${F || Z.length > 1 ? '' : '<button class="plus" data-a="qaj" aria-label="Ajouter un questionnaire" title="Ajouter un questionnaire">+</button>'}</div>
   ${qEns() ? qVueEns(F) : `<ol class="qli">${z.qs.map((y, k) => `<li data-k="${k}"><button data-a="qi" data-v="${esc(y.id)}" aria-pressed="${y === x}"><b>${k + 1}</b><span>${esc(y.q)}<small>${QTY[evTy(y)]}${Z.length > 1 && Object.keys(qOu(y)).length > 1 ? `<em>Commune</em>` : ''}</small></span></button>${F > 1 || z.qs.length < 2 ? '' : `<i class="qp" title="Glisser pour changer l'ordre" aria-hidden="true">${qI('h')}</i>`}</li>`).join('')}</ol>
   ${F ? '' : `<button class="qaj" data-a="qneuf">Ajouter une question</button>`}<p class="mu2">Cet ordre sert à la correction et aux résultats. Pendant l'évaluation, il est mélangé pour chaque étudiant.</p>
